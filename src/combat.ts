@@ -133,77 +133,78 @@ function mission(stage?: Stage) {
       case 'strait':
         // Act I: Bosphorus Patrol & Maiden's Tower (0–28s)
         arrow(0, 240)
-        echelon(3.2, 'scout', 80, 75, 5, .34)
-        line(6, 'interceptor', [395, 95], .65)
-        pincer(9, 'wing', 75, 165, .45)
-        arrow(12.2, 175)
-        corridor(14.5, 'turret', [140, 340], 'interceptor', [85, 395], .75)
-        escort(18, 'heli', 240, 'wing', 110, .4)
-        echelon(21, 'scout', 410, -76, 5, .32)
-        corridor(23.5, 'turret', [95, 240, 385], 'interceptor', [240], .9)
-        line(26.8, 'heli', [105, 375], .5)
+        echelon(3.6, 'scout', 80, 75, 5, .36)
+        line(6.8, 'interceptor', [395])
+        pincer(9.5, 'wing', 80, 170, .5)
+        arrow(13, 175)
+        line(15.5, 'interceptor', [85, 395], .65)
+        escort(18.5, 'heli', 240, 'wing', 115, .45)
+        echelon(22, 'scout', 410, -76, 5, .34)
+        corridor(24.8, 'turret', [145, 335], 'interceptor', [240], 1)
+        line(28, 'heli', [110, 370], .55)
 
-        // Act II: Tanker Channel Blockade (29–58s)
-        escort(30, 'heavy', 240, 'wing', 120, .45)
-        line(33.2, 'interceptor', [390, 90, 240], .46)
-        arrow(36, 305)
-        corridor(38.8, 'turret', [85, 240, 395], 'skimmer', [155, 325], .85)
-        echelon(42.8, 'scout', 70, 68, 6, .28)
-        line(45.2, 'interceptor', [105, 375], .42)
-        escort(48, 'heavy', 150, 'heli', 85, .45)
-        escort(51.2, 'heavy', 330, 'wing', 85, .42)
-        line(54.8, 'interceptor', [240, 80, 400], .46)
+        // Act II: Tanker Channel Blockade (31–58s)
+        escort(31.5, 'heavy', 240, 'wing', 110, .45)
+        line(35, 'interceptor', [390, 90, 240], .5)
+        arrow(38, 305)
+        corridor(41, 'turret', [100, 240, 380], 'wing', [165, 315], .9)
+        echelon(45, 'scout', 70, 68, 6, .3)
+        line(48, 'interceptor', [105, 375], .48)
+        escort(51, 'heavy', 160, 'wing', 80, .45)
+        escort(54.5, 'heli', 320, 'wing', 80, .4)
+        line(57.5, 'interceptor', [240, 90, 390], .5)
 
-        // Act III: Bridge Narrows Gauntlet (59–84s)
-        corridor(58.5, 'lancer', [160, 320], 'interceptor', [240, 95], .95)
-        echelon(62.8, 'wing', 95, 96, 4, .35)
-        escort(66.2, 'heavy', 330, 'heli', 95, .42)
-        arrow(69.5, 180)
-        corridor(71.5, 'turret', [105, 240, 375], 'interceptor', [75, 405, 240], .8)
-        line(76.5, 'heavy', [145, 335], .65)
-        corridor(79.8, 'lancer', [240], 'wing', [85, 395], .85)
-        line(83.2, 'heli', [135, 345], .45)
+        // Act III: Bridge Narrows Approach (60–84s)
+        pincer(60.5, 'wing', 75, 175, .42)
+        escort(64, 'heavy', 165, 'heli', 95, .48)
+        arrow(68, 300)
+        corridor(70.5, 'turret', [105, 240, 375], 'interceptor', [85, 395, 240], .85)
+        echelon(74.5, 'scout', 405, -66, 6, .28)
+        line(77.8, 'heavy', [150, 330], .7)
+        line(81.2, 'interceptor', [385, 95, 240], .5)
+        pincer(84, 'wing', 85, 180, .4)
         line(90, 'boss', [240])
         break
 
       case 'valley':
         // Act I: Balloon Slalom & Uçhisar Approach (0–36s)
-        line(0, 'heli', [85, 395], .65)
-        arrow(2.2, 175)
-        line(4.5, 'skimmer', [240, 360], .55)
-        pincer(7.5, 'wing', 75, 185, .45)
-        line(10.5, 'interceptor', [65, 415], .5)
-        echelon(13, 'scout', 65, 70, 6, .3)
-        escort(16, 'heli', 240, 'skimmer', 120, .45)
-        arrow(19.5, 305)
-        line(22, 'interceptor', [385, 95], .5)
-        pincer(25, 'skimmer', 95, 190, .48)
-        escort(28.5, 'heavy', 240, 'heli', 130, .55)
-        corridor(32.5, 'turret', [120, 360], 'interceptor', [240], 1)
+        line(0, 'heli', [90, 390], .7)
+        arrow(2.4, 175)
+        line(5, 'skimmer', [240, 355], .6)
+        pincer(8.2, 'wing', 80, 180, .48)
+        line(11.5, 'interceptor', [70, 410], .55)
+        echelon(14.2, 'scout', 65, 70, 6, .32)
+        escort(17.5, 'heli', 240, 'skimmer', 110, .45)
+        arrow(21, 305)
+        line(23.8, 'interceptor', [385, 95], .55)
+        pincer(27, 'skimmer', 95, 185, .5)
+        escort(30.5, 'heavy', 240, 'scout', 95, .45)
+        corridor(34, 'turret', [125, 355], 'interceptor', [240], 1)
 
-        // Act II: Canyon Crosswinds (37–74s)
-        echelon(37, 'wing', 395, -78, 5, .35)
-        line(40.5, 'skimmer', [130, 240, 350], .42)
-        corridor(44, 'lancer', [240], 'interceptor', [90, 390], 1.1)
-        escort(48, 'heavy', 155, 'wing', 82, .4)
-        echelon(51.5, 'scout', 415, -68, 6, .28)
-        escort(54.5, 'heavy', 325, 'skimmer', 86, .4)
-        line(58, 'heli', [75, 240, 405], .55)
-        line(61.5, 'interceptor', [405, 75, 240], .48)
-        corridor(65, 'turret', [95, 240, 385], 'skimmer', [165, 315], .95)
-        pincer(69.5, 'wing', 70, 170, .4)
+        // Act II: Canyon Crosswinds (38–74s)
+        echelon(38, 'wing', 395, -78, 5, .38)
+        line(41.8, 'skimmer', [135, 240, 345], .48)
+        arrow(45, 240)
+        line(47.2, 'interceptor', [90, 390], .52)
+        escort(50, 'heavy', 160, 'wing', 78, .42)
+        echelon(53.8, 'scout', 415, -68, 6, .3)
+        escort(57, 'heavy', 320, 'skimmer', 82, .45)
+        line(60.8, 'heli', [85, 240, 395], .6)
+        line(64.5, 'interceptor', [400, 80], .52)
+        corridor(67.5, 'turret', [110, 370], 'skimmer', [175, 305], .95)
+        pincer(71.5, 'wing', 75, 170, .44)
 
         // Act III: Hidden Cargo Convoy (75–105s)
-        corridor(74.5, 'lancer', [145, 335], 'skimmer', [240], 1.1)
-        line(78.5, 'heavy', [135, 345], .7)
-        line(81, 'interceptor', [80, 400], .45)
-        arrow(83.5, 175)
-        arrow(85, 305)
-        escort(88, 'heavy', 240, 'skimmer', 115, .4)
-        line(91.5, 'heli', [95, 385, 185, 295], .5)
-        corridor(95.5, 'lancer', [240], 'interceptor', [110, 370], .95)
-        pincer(99, 'skimmer', 85, 180, .42)
-        escort(102.5, 'heavy', 240, 'wing', 125, .4)
+        arrow(75, 175)
+        escort(77.5, 'heavy', 155, 'scout', 75, .4)
+        line(81, 'skimmer', [120, 360], .5)
+        arrow(84, 305)
+        line(86.5, 'interceptor', [85, 395], .5)
+        escort(89.5, 'heavy', 240, 'skimmer', 92, .45)
+        line(93.5, 'heli', [100, 380], .55)
+        corridor(96.5, 'turret', [130, 350], 'interceptor', [240], 1)
+        pincer(100, 'skimmer', 90, 180, .46)
+        escort(103.5, 'heavy', 240, 'wing', 95, .45)
         line(112, 'boss', [240])
         break
 
@@ -325,38 +326,38 @@ function mission(stage?: Stage) {
         pincer(50, 'wing', 68, 160, .34)
 
         // Act II: Palm Jumeirah Causeway (55–112s)
-        line(54, 'turret', [405, 295, 185, 75], .52)
-        escort(57.5, 'heavy', 240, 'lancer', 120, .45)
-        line(61.5, 'heli', [90, 240, 390], .42)
-        line(64.5, 'hunter', [80, 400], .55)
-        line(67.5, 'interceptor', [395, 85, 295, 185], .36)
-        echelon(71, 'skimmer', 90, 100, 4, .32)
-        corridor(74.5, 'lancer', [155, 325], 'hunter', [240], .85)
-        line(78.5, 'heavy', [135, 345], .55)
-        echelon(81.5, 'scout', 425, -74, 6, .25)
-        corridor(84.5, 'turret', [75, 185, 295, 405], 'interceptor', [135, 345], .9)
-        pincer(89, 'skimmer', 75, 175, .36)
-        line(92.5, 'lancer', [85, 240, 395], .44)
-        escort(96.5, 'heavy', 150, 'hunter', 90, .4)
-        escort(100, 'heavy', 330, 'heli', 90, .4)
-        pincer(104, 'wing', 65, 155, .32)
-        line(107.5, 'interceptor', [70, 410, 240], .4)
+        line(54.5, 'turret', [395, 240, 85], .55)
+        escort(58, 'heavy', 240, 'lancer', 125, .5)
+        line(62, 'heli', [90, 390], .5)
+        line(65, 'hunter', [85, 395], .6)
+        line(68.5, 'interceptor', [395, 85, 240], .42)
+        echelon(72, 'skimmer', 90, 100, 4, .36)
+        corridor(75.5, 'lancer', [155, 325], 'hunter', [240], .95)
+        line(79.5, 'heavy', [140, 340], .65)
+        echelon(83, 'scout', 425, -74, 6, .28)
+        corridor(86.5, 'turret', [95, 240, 385], 'interceptor', [135, 345], .95)
+        pincer(90.5, 'skimmer', 80, 180, .4)
+        line(94, 'lancer', [115, 365], .5)
+        escort(97.5, 'heavy', 155, 'hunter', 95, .45)
+        escort(101.5, 'heavy', 325, 'heli', 95, .45)
+        pincer(105, 'wing', 70, 165, .36)
+        line(108.5, 'interceptor', [80, 400], .45)
 
         // Act III: Nightfall Autonomous Squadron (113–160s)
-        corridor(112, 'lancer', [120, 240, 360], 'hunter', [85, 395], .9)
-        line(116.5, 'heavy', [135, 345], .5)
-        pincer(119.5, 'skimmer', 80, 180, .35)
-        line(123, 'turret', [70, 240, 410], .48)
-        line(126, 'hunter', [115, 240, 365], .52)
-        line(129.5, 'interceptor', [65, 415, 165, 315], .35)
-        escort(133.5, 'heavy', 240, 'lancer', 130, .45)
-        line(137.5, 'heli', [85, 190, 290, 395], .38)
-        echelon(141, 'wing', 70, 85, 5, .28)
-        corridor(144.5, 'turret', [95, 200, 280, 385], 'hunter', [140, 340], .85)
-        line(149, 'lancer', [100, 240, 380], .42)
-        line(152.5, 'heavy', [140, 340], .5)
-        line(155.5, 'interceptor', [80, 400, 240], .38)
-        pincer(158.5, 'skimmer', 90, 190, .35)
+        corridor(113, 'lancer', [140, 340], 'hunter', [240], .95)
+        line(117.5, 'heavy', [135, 345], .6)
+        pincer(121, 'skimmer', 80, 180, .4)
+        line(124.5, 'turret', [80, 240, 400], .55)
+        line(128, 'hunter', [115, 365], .6)
+        line(131.5, 'interceptor', [75, 405, 240], .42)
+        escort(135.5, 'heavy', 240, 'lancer', 130, .5)
+        line(139.5, 'heli', [95, 240, 385], .45)
+        echelon(143, 'wing', 75, 82, 5, .32)
+        corridor(146.5, 'turret', [105, 375], 'hunter', [145, 335], .9)
+        line(150.5, 'lancer', [135, 345], .5)
+        line(154, 'heavy', [240])
+        line(156.5, 'interceptor', [85, 395], .42)
+        pincer(159.5, 'skimmer', 95, 185, .4)
         line(168, 'boss', [240])
         break
     }
@@ -979,26 +980,29 @@ export class Combat {
   }
 
   private bossEscort(boss: Enemy) {
-    const threshold = .84
+    const threshold = this.tier < 2 ? .68 : .84
     if (boss.hp > boss.maxHp * threshold) return
-    boss.nextEscort ??= Math.max(boss.age + 4.2, 6)
+    boss.nextEscort ??= Math.max(boss.age + 4.8, 6)
     if (boss.age < boss.nextEscort) return
     const overdrive = boss.hp <= boss.maxHp / 4
-    const interval = Math.max(7.2, 9.6 - this.tier * .45 - (overdrive ? 1.1 : 0))
+    const interval = this.tier === 0 ? (overdrive ? 9.5 : 11)
+      : this.tier === 1 ? (overdrive ? 8.8 : 10.2)
+      : Math.max(7.2, 9.6 - this.tier * .45 - (overdrive ? 1.1 : 0))
     boss.nextEscort = boss.age + interval
     if (this.enemies.length >= 4) return
     const roster: [Kind, Kind] = (() => {
       switch (this.stage?.terrain) {
-        case 'strait': return overdrive ? ['interceptor', 'interceptor'] : ['interceptor', 'wing']
-        case 'valley': return overdrive ? ['hunter', 'skimmer'] : ['skimmer', 'interceptor']
+        case 'strait': return overdrive ? ['interceptor', 'scout'] : ['scout', 'scout']
+        case 'valley': return overdrive ? ['skimmer', 'skimmer'] : ['skimmer', 'scout']
         case 'reef': return overdrive ? ['hunter', 'interceptor'] : ['skimmer', 'interceptor']
         case 'dunes': return overdrive ? ['hunter', 'interceptor'] : ['interceptor', 'skimmer']
         case 'city': return overdrive ? ['hunter', 'interceptor'] : ['skimmer', 'interceptor']
         default: return overdrive ? ['hunter', 'interceptor'] : ['skimmer', 'interceptor']
       }
     })()
+    const flankX = this.tier === 1 ? [132, 348] : [84, 396]
     for (const [i, kind] of roster.entries()) {
-      const x = i === 0 ? 84 : 396
+      const x = flankX[i]
       const { h, hp, delay } = fleet[kind]
       this.enemies.push({ kind, x, y: -h - 18, hp, maxHp: hp, origin: x, age: 0,
         flash: 0, windup: 0, nextVolley: delay, volleys: 0 })
@@ -1028,22 +1032,21 @@ export class Combat {
       case 'strait':
         if (overdrive) {
           const flank = x < 240 ? 1 : -1
-          rail(0, .85)
-          rail(flank * 66, .85, .38, flank * 59)
-          e.nextSpecial = e.age + 1.9
+          rail(0, .92)
+          rail(flank * 68, .92, .44, flank * 59)
+          e.nextSpecial = e.age + 2.2
         } else {
           rail(0, 1.05)
-          e.nextSpecial = e.age + 2.45
+          e.nextSpecial = e.age + 2.65
         }
         break
       case 'valley':
         pair()
         if (overdrive) {
           this.missile(e.x, e.y + 35, 0)
-          rail(0, .92)
-          e.nextSpecial = e.age + 1.85
+          e.nextSpecial = e.age + 2.0
         } else {
-          e.nextSpecial = e.age + 2.15
+          e.nextSpecial = e.age + 2.4
         }
         break
       case 'reef':
@@ -1077,12 +1080,12 @@ export class Combat {
       case 'city':
         pair()
         if (overdrive) {
-          for (const offset of [-90, 0, 90]) rail(offset, .82)
-          rail(count % 2 ? -45 : 45, .82, .42, count % 2 ? -59 : 59)
-          e.nextSpecial = e.age + 2.05
+          for (const offset of [-90, 0, 90]) rail(offset, .84)
+          rail(count % 2 ? -45 : 45, .84, .46, count % 2 ? -59 : 59)
+          e.nextSpecial = e.age + 2.25
         } else {
           for (const offset of [-90, 0, 90]) rail(offset, .85)
-          e.nextSpecial = e.age + 2.3
+          e.nextSpecial = e.age + 2.45
         }
         break
       default:
@@ -1110,50 +1113,49 @@ export class Combat {
     const aim = Math.atan2(this.player.x - e.x, this.player.y - y)
     switch (this.stage?.terrain) {
       case 'strait':
-        e.nextVolley = e.age + (overdrive ? .5 : enraged ? .62 : .78)
-        this.fan(e.x, y, aim, overdrive ? 7 : enraged ? 5 : 5, .23, overdrive ? 244 : 228)
-        if (phase % 2 === 0) this.fan(e.x, y + 10, phase % 4 ? .11 : -.11, overdrive ? 11 : 9, .21, 198)
+        e.nextVolley = e.age + (overdrive ? .57 : enraged ? .67 : .84)
+        this.fan(e.x, y, aim, overdrive ? 7 : enraged ? 5 : 3, .25, overdrive ? 232 : 218)
+        if (phase % 3 === 2) this.fan(e.x, y + 10, phase % 2 ? .12 : -.12, overdrive ? 9 : 7, .23, 188)
         if (enraged || phase % 2) {
-          const lead = clamp(this.player.x + this.playerVx * .38, 26, 454)
+          const lead = clamp(this.player.x + this.playerVx * .36, 26, 454)
           for (const side of [-1, 1]) {
             const gun = e.x + side * 60
-            this.fan(gun, y, Math.atan2(lead - gun, this.player.y - y), overdrive ? 2 : 1, .16, 268)
+            this.fan(gun, y, Math.atan2(lead - gun, this.player.y - y), 1, 0, 256)
           }
         }
         return
       case 'valley': {
-        e.nextVolley = e.age + (overdrive ? .48 : enraged ? .58 : .74)
-        const swing = .19 + .17 * Math.sin(e.volleys * .85)
+        e.nextVolley = e.age + (overdrive ? .56 : enraged ? .66 : .82)
+        const swing = .2 + .15 * Math.sin(e.volleys * .82)
         for (const side of [-1, 1]) {
-          this.fan(e.x + side * 60, y, -side * swing, overdrive ? 5 : 4, .21, overdrive ? 216 : 202)
+          this.fan(e.x + side * 60, y, -side * swing, overdrive ? 4 : 4, .23, overdrive ? 202 : 190)
         }
-        this.fan(e.x, y, aim, overdrive ? 5 : 3, .24, 234)
-        if (!enraged && phase % 3 === 2) this.missile(e.x, y, phase % 2 ? -1 : 1)
+        this.fan(e.x, y, aim, overdrive ? 3 : enraged ? 3 : phase % 2 ? 3 : 1, .25, 224)
         return
       }
       case 'reef':
-        e.nextVolley = e.age + (overdrive ? .54 : enraged ? .66 : .82)
-        this.fan(e.x, y, (phase % 3 - 1) * .11, overdrive ? 15 : 13, .21, overdrive ? 192 : 178)
+        e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .84)
+        this.fan(e.x, y, (phase % 3 - 1) * .11, overdrive ? 13 : 11, .22, overdrive ? 186 : 174)
         if (enraged || phase % 2) {
-          this.fan(e.x, y, aim, overdrive ? 5 : 3, .25, 240)
+          this.fan(e.x, y, aim, overdrive ? 5 : 3, .25, 236)
         } else {
           for (const side of [-1, 1]) {
             const gun = e.x + side * 60
-            this.fan(gun, y, Math.atan2(this.player.x - gun, this.player.y - y), 2, .22, 218)
+            this.fan(gun, y, Math.atan2(this.player.x - gun, this.player.y - y), 2, .22, 214)
           }
         }
         return
       case 'dunes': {
-        e.nextVolley = e.age + (overdrive ? .38 : enraged ? .45 : .56)
-        this.fan(e.x, y, Math.sin(phase * Math.PI / 4) * .72, overdrive ? 9 : phase % 2 ? 7 : 9, .21, overdrive ? 220 : 206)
+        e.nextVolley = e.age + (overdrive ? .42 : enraged ? .49 : .6)
+        this.fan(e.x, y, Math.sin(phase * Math.PI / 4) * .72, overdrive ? 9 : 7, .22, overdrive ? 214 : 200)
         const gun = e.x + (phase % 2 ? (phase % 4 === 1 ? -60 : 60) : 0)
-        this.fan(gun, y, Math.atan2(this.player.x - gun, this.player.y - y), overdrive ? 3 : enraged ? 2 : 1, .22, 240)
+        this.fan(gun, y, Math.atan2(this.player.x - gun, this.player.y - y), overdrive ? 3 : enraged ? 2 : 1, .23, 232)
         return
       }
       case 'city':
-        e.nextVolley = e.age + (overdrive ? .54 : enraged ? .64 : .76)
+        e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .8)
         if (phase % (enraged ? 4 : 3) === 0) this.missile(e.x, y, 0)
-        this.fan(e.x, y, aim, overdrive ? 7 : enraged ? 5 : 3, .24, overdrive ? 202 : 186)
+        this.fan(e.x, y, aim, overdrive ? 5 : enraged ? 5 : 3, .24, overdrive ? 194 : 180)
         break
     }
     if (phase < 3) {
@@ -1245,7 +1247,7 @@ export class Combat {
     this.credits += value
     this.events.push({ kind: 'explode', target: e.kind, x: e.x, y: e.y, value, implosion })
     if (e.kind === 'boss') this.status = 'won'
-    else if (++this.kills % (this.stage ? 16 : 8) === 0) this.repairs.push({ x: e.x, y: e.y })
+    else if (++this.kills % (this.stage ? 13 + this.tier : 8) === 0) this.repairs.push({ x: e.x, y: e.y })
   }
 
   private hurt(amount: number) {

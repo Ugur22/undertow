@@ -741,7 +741,7 @@ test('hunter missiles steer toward the player then stop tracking at close range'
 
 test('each boss activates a distinct second phase at half hull and an overdrive third phase at quarter hull', () => {
   const phaseTwo = [[1, 0], [0, 2], [2, 1], [3, 0], [3, 2]]
-  const phaseThree = [[2, 0], [1, 3], [2, 2], [3, 1], [4, 2]]
+  const phaseThree = [[2, 0], [0, 3], [2, 2], [3, 1], [4, 2]]
   for (const [index, stage] of stages.entries()) {
     if (index > 0) assert.ok(stage.hp > stages[index - 1].hp)
     const game = new Combat('slug', stage)
@@ -860,7 +860,7 @@ test('a perfect Istanbul clear funds rockets without skipping the next shop tier
   assert.equal(game.status, 'won')
   assert.equal(game.credits, total)
   const payout = total + stages[0].bonus
-  assert.equal(payout, 470)
+  assert.equal(payout, 435)
   assert.ok(payout < supplies.horizon.campaign)
   const pilot = readPilot('campaign')
   settle(pilot, total, 'won', stages[0])
