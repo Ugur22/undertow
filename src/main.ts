@@ -264,15 +264,24 @@ function openRun(next: Run) {
 }
 
 const shopLines: Record<Loadout, string> = {
-  slug: 'Back to the classics. I like your style, pilot.',
-  salvo: 'Two rockets. If you miss with both, you owe me tea.',
-  laser: 'Line them up, pilot. Those beams go straight through.',
-  spread: 'A whole squadron? Good. I fitted the wide barrels.',
-  rocket: 'You fly. Let the seekers do the chasing.',
-  tracker: 'Keep them in front of you. The laser does the rest.',
-  eclipse: 'Catch their shots. Wait for three arcs. Now give them back.',
-  broadside: 'Hit the one in the middle. Watch his friends.',
+  slug: 'Klasiklere döndük demek. Tarzını beğendim pilot.',
+  salvo: 'İki roket birden. İkisini de kaçırırsan çaylar senden.',
+  laser: 'Hizaya getir pilot. Bu lazerler delip geçer.',
+  spread: 'Koca bir filo mu var? Güzel. Geniş namluları taktım.',
+  rocket: 'Sen uçağı sür. Bırak güdümlü roketler kovalasın.',
+  tracker: 'Önünde tut yeter. Gerisini takip lazeri halleder.',
+  eclipse: 'Ateşlerini yakala. Üç ark dolunca hepsini geri yolla.',
+  broadside: 'Ortadakini vur. Yanındakilere ne oluyor izle.',
 }
+
+const shopDestinations = ['İstanbul’a mı', 'Kapadokya’ya mı', 'Antalya’ya mı', 'Wadi Rum’a mı', 'Dubai’ye mi']
+const shopDispatches = [
+  'Gatekeeper uçuş şifrelerimizi çaldı. Çay kutusuna saklamıştım. Onu Boğaz’da yakala.',
+  'Kestrel şifrelerimizle balonların arasına konvoy gizliyor. Röleyi vur.',
+  'Radarda senin adınla uçan iki jet var. Riptide’ı geç, sahtekârı iç kesime kadar takip et.',
+  'Sandstorm, Burdah yakınındaki vericiyi koruyor. Onu indir ki sinyalin izini sürelim.',
+  'Nightfall’un dronları İstanbul’a iniş izni almış. Piste varmadan komuta hattını kes.',
+]
 
 function shopMonitor(receipt?: string, reply?: string) {
   const template = el('shop-radio') as HTMLTemplateElement
@@ -299,21 +308,21 @@ function shopMonitor(receipt?: string, reply?: string) {
   }
   const advice = [
     [
-      'When Gatekeeper’s nose turns red, move. Trust me.',
-      'Let Kestrel’s missiles get close. Then cut across.',
-      'See the gap between Riptide’s lasers? Take it.',
-      'Sandstorm fires wing, nose, wing. Count the shots.',
-      'Save a bomb for Nightfall. You’ll thank me later.',
+      'Gatekeeper’ın burnu kızarınca hemen kaç. Bana güven.',
+      'Bırak Kestrel’in füzeleri yaklaşsın. Sonra çapraz kır.',
+      'Riptide’ın lazerleri arasındaki boşluğu gör. Oradan dal.',
+      'Sandstorm kanat, burun, kanat sırasıyla ateşler. Atışları say.',
+      'Nightfall için bir bomba sakla. Sonra bana teşekkür edersin.',
     ][selected],
     shopLines[pilot.equipped],
-    'Bring back any gun for a full refund. Nukes are sold by the piece.',
-    stages[selected].objective,
+    'Her silahı tam parasına geri alırım. Nükleerler tane hesabı.',
+    shopDispatches[selected],
   ]
   let turn = 0
   screen.querySelector('button')!.onclick = () => say(advice[turn++ % advice.length])
   if (reply) say(reply)
   else line.textContent = receipt ? shopLines[pilot.equipped]
-    : 'Heading to ' + stages[selected].place + '? Let’s see what I can fit on that jet.'
+    : shopDestinations[selected] + ' gidiyoruz? Bakalım bu jete neler takabiliriz.'
   return screen
 }
 
@@ -341,7 +350,7 @@ function supplyRack() {
       save()
       sound('select')
       hangar(supplies[item].name + (nuke ? ' loaded' : ' installed') + ' (−' + cost + ' CR)',
-        nuke ? 'Double tap to combine two nukes. Mind the fuse.' : 'I sold you a black hole. Keep it away from my tea.')
+        nuke ? 'İki nükleeri birleştirmek için çift bas. Fitile dikkat et.' : 'Sana kara delik sattım. Çayımdan uzak tut.')
       el('dialog').scrollTop = scroll
     }
     rack.append(button)
@@ -409,7 +418,7 @@ function hangar(receipt?: string, reply?: string) {
       save()
       sound('select')
       hangar(title + ' sold (+' + cost + ' CR)' + (active ? ' · Twin cannon equipped' : ''),
-        active ? 'I put the twin cannon back on. Here’s your refund.' : 'Deal. Your credits are back, down to the last one.')
+        active ? 'Çift topu geri taktım. İşte iaden.' : 'Anlaştık. Kredilerin son kuruşuna kadar iade edildi.')
       el('dialog').scrollTop = scroll
     }
     trade.append(button, resale)

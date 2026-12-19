@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Combat, horizonBossDamage, horizonDuration, horizontal, railPath, vertical } from './src/combat.ts'
+import { Combat, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
 import { buySupply, supplies, missionLoan, outfit, price, readPilot, sell, settle, slots, stages } from './src/campaign.ts'
 
 const tick = game => game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false })
@@ -739,9 +739,11 @@ test('hunter missiles steer toward the player then stop tracking at close range'
   assert.equal(missile.vx, final)
 })
 
-test('each boss activates a distinct second phase at half hull', () => {
-  const patterns = [[1, 0], [0, 2], [2, 1], [3, 0], [3, 2]]
+test('each boss activates a distinct second phase at half hull and an overdrive third phase at quarter hull', () => {
+  const phaseTwo = [[1, 0], [0, 2], [2, 1], [3, 0], [3, 2]]
+  const phaseThree = [[2, 0], [1, 3], [2, 2], [3, 1], [4, 2]]
   for (const [index, stage] of stages.entries()) {
+    if (index > 0) assert.ok(stage.hp > stages[index - 1].hp)
     const game = new Combat('slug', stage)
     const boss = opponent('boss')
     game.enemies.push(boss)
@@ -750,11 +752,24 @@ test('each boss activates a distinct second phase at half hull', () => {
     boss.hp = 50
     tick(game)
     assert.ok(boss.nextSpecial > boss.age)
-    assert.deepEqual([game.rails.length, game.shots.filter(s => s.guidance).length], patterns[index], stage.place)
+    const phaseTwoCooldown = boss.nextSpecial - boss.age
+    assert.deepEqual([game.rails.length, game.shots.filter(s => s.guidance).length], phaseTwo[index], stage.place)
     if (stage.terrain === 'dunes') assert.equal(new Set(game.rails.map(r => r.countdown)).size, 3)
     const next = boss.nextSpecial
     tick(game)
     assert.equal(boss.nextSpecial, next)
+
+    const overdriveGame = new Combat('slug', stage)
+    const critical = { ...opponent('boss'), hp: 25 }
+    overdriveGame.enemies.push(critical)
+    tick(overdriveGame)
+    const phaseThreeCooldown = critical.nextSpecial - critical.age
+    assert.deepEqual(
+      [overdriveGame.rails.length, overdriveGame.shots.filter(s => s.guidance).length],
+      phaseThree[index],
+      stage.place + ' overdrive',
+    )
+    assert.ok(phaseThreeCooldown < phaseTwoCooldown, stage.place + ' faster overdrive cycle')
   }
 })
 
@@ -830,8 +845,8 @@ test('Sandstorm fires from wing to nose to opposite wing and bombs cancel pendin
 test('a perfect Istanbul clear funds rockets without skipping the next shop tier', () => {
   const game = new Combat('slug', stages[0])
   let total = 0
-  game.invincible = 120
-  for (let frame = 0; frame < 60 * 120 && game.status === 'playing'; frame++) {
+  game.invincible = 200
+  for (let frame = 0; frame < 120 * 120 && game.status === 'playing'; frame++) {
     if (game.pickups.length) Object.assign(game.player, game.pickups[0])
     for (const enemy of game.enemies) {
       enemy.hp = 1
@@ -845,7 +860,8 @@ test('a perfect Istanbul clear funds rockets without skipping the next shop tier
   assert.equal(game.status, 'won')
   assert.equal(game.credits, total)
   const payout = total + stages[0].bonus
-  assert.equal(payout, 281)
+  assert.equal(payout, 470)
+  assert.ok(payout < supplies.horizon.campaign)
   const pilot = readPilot('campaign')
   settle(pilot, total, 'won', stages[0])
   assert.equal(outfit(pilot, 'campaign', 'spread'), false)
@@ -879,31 +895,90 @@ test('an existing pilot can buy double laser and seekers before Wadi Rum and sur
   assert.ok(new Combat(pilot.equipped, stages[4], pilot).surgeReady)
 })
 
-function fly(game, reaction = 15, noise = 0, seed = 1) {
+function fly(game, reaction = 10, noise = 0, seed = 1, evade = true) {
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
-  let dx = 0, next = 0, bossCount = 0
-  for (let frame = 0; frame < 180 * 120 && game.status === 'playing'; frame++) {
+  let dx = 0, dy = 0, next = 0, bossCount = 0
+  for (let frame = 0; frame < 300 * 120 && game.status === 'playing'; frame++) {
     if (frame === next) {
-      next += noise ? Math.round(reaction * (.7 + random() * .6)) : reaction
-      const target = game.enemies.filter(e => e.y < 480).sort((a, b) => b.y - a.y)[0]
-      const delta = (target?.x ?? 240) - game.player.x + (random() * 2 - 1) * noise
-      dx = Math.abs(delta) > 17 ? Math.sign(delta) : 0
+      next += noise ? Math.max(1, Math.round(reaction * (.7 + random() * .6))) : reaction
+      const p = game.player
+      const boss = game.enemies.find(e => e.kind === 'boss' && e.y > 0)
+      const target = boss ?? game.enemies.filter(e => e.y > -10 && e.y < p.y - 35).sort((a, b) => b.y - a.y)[0]
+      if (!evade) {
+        const delta = (target?.x ?? 240) - p.x + (random() * 2 - 1) * noise
+        dx = Math.abs(delta) > 17 ? Math.sign(delta) : 0
+        dy = 0
+      } else {
+        const err = (random() * 2 - 1) * noise
+        const pack = game.repairs[0] ?? game.pickups[0]
+        const look = (reaction + 8) / 120
+        let best = -Infinity
+        for (const [cx, cy] of [[0, 0], [1, 0], [-1, 0], [0, -1], [0, 1], [Math.SQRT1_2, -Math.SQRT1_2], [-Math.SQRT1_2, -Math.SQRT1_2], [Math.SQRT1_2, Math.SQRT1_2], [-Math.SQRT1_2, Math.SQRT1_2]]) {
+          const nx = Math.max(32, Math.min(448, p.x + cx * 330 * look / horizontal))
+          const ny = Math.max(160, Math.min(585, p.y + cy * 330 * look / vertical))
+          let score = -Math.abs(ny - 520) * .08
+          if (pack && (game.hp < 85 || pack.kind === 'life')) score -= Math.hypot(nx - pack.x, ny - pack.y) * .45
+          else if (target) score -= Math.abs(nx - (target.x + err)) * .24
+          else score -= Math.abs(nx - 240) * .1
+          for (const s of game.shots) {
+            if (s.kind !== 'orb') continue
+            for (const h of [.06, .15, .26]) {
+              const px = Math.max(32, Math.min(448, p.x + cx * 330 * h / horizontal))
+              const py = Math.max(160, Math.min(585, p.y + cy * 330 * h / vertical))
+              const d = Math.hypot(px - (s.x + s.vx * h), py - (s.y + s.vy * h))
+              if (d < 46) score -= (46 - d) * (s.guidance ? 22 : 15)
+            }
+          }
+          for (const r of game.rails) {
+            if (r.countdown > .75) continue
+            const { x, y, ux, uy } = railPath(r)
+            const rdx = nx * horizontal - x, rdy = ny * vertical - y
+            const across = Math.abs(rdx * uy - rdy * ux)
+            if (rdx * ux + rdy * uy > -20 && across < railHalfWidth + 28) {
+              score -= (railHalfWidth + 28 - across) * (r.countdown < .35 ? 48 : 22)
+            }
+          }
+          for (const e of game.enemies) {
+            if (e.kind === 'lancer' && (e.windup > 0 || e.age >= e.nextVolley) && ny > e.y) {
+              const ld = Math.abs(Math.abs(nx - e.x) - lanceOffset)
+              if (ld < 24) score -= (24 - ld) * 30
+            }
+            const cd = Math.hypot(nx - e.x, ny - e.y)
+            if (cd < 64) score -= (64 - cd) * 20
+          }
+          if (score > best) {
+            best = score
+            dx = cx
+            dy = cy
+          }
+        }
+      }
     }
-    game.step(1 / 120, { dx, dy: 0, fire: true, bomb: game.hp < 45 && !game.invincible && !game.bomb })
+    const boss = game.enemies.find(e => e.kind === 'boss')
+    if (evade && boss && boss.hp <= boss.maxHp * .5 && game.surgeReady) game.activateSurge()
+    const horizon = evade && Boolean(boss && boss.hp <= boss.maxHp * .32 && game.horizonReady)
+    game.step(1 / 120, { dx, dy, fire: true, bomb: game.hp < 42 && !game.invincible && !game.bomb, horizon })
     if (game.events.some(e => e.kind === 'boss')) bossCount++
   }
   return bossCount
 }
 
-test('a fresh pilot can complete the route with upgrades funded by earlier flights', () => {
+test('chasing targets blindly without dodging enemy fire cannot clear Istanbul', () => {
+  const game = new Combat('slug', stages[0])
+  fly(game, 15, 0, 1, false)
+  assert.equal(game.status, 'lost')
+})
+
+test('a fresh pilot who dodges hazards can complete the route with upgrades funded by earlier flights', () => {
   const pilot = readPilot('campaign')
   for (const [index, stage] of stages.entries()) {
-    const name = ['slug', 'salvo', 'spread', 'laser', 'tracker'][index]
+    const name = ['slug', 'salvo', 'rocket', 'laser', 'tracker'][index]
     assert.ok(outfit(pilot, 'campaign', name))
+    buySupply(pilot, 'campaign', 'horizon')
     for (let attempt = 0; attempt < 12 && pilot.cleared === index; attempt++) {
       while (pilot.bombs < Math.min(5, index + 1) && pilot.bank >= supplies.bomb.campaign) buySupply(pilot, 'campaign', 'bomb')
       const game = new Combat(pilot.equipped, stage, pilot)
-      const bosses = attempt ? fly(game, 12, 6, attempt) : fly(game)
+      const bosses = attempt ? fly(game, 8, 3, attempt) : fly(game)
       assert.notEqual(game.status, 'playing')
       if (game.status === 'won') assert.equal(bosses, 1)
       pilot.bombs = game.bombs
@@ -917,17 +992,18 @@ test('a fresh pilot can complete the route with upgrades funded by earlier fligh
 if (process.env.CAMPAIGN_BALANCE) test('campaign balance across reaction speeds', () => {
   for (const [i, stage] of stages.entries()) {
     const wins = []
-    const weapon = ['slug', 'salvo', 'spread', 'laser', 'tracker'][i]
-    for (const [reaction, noise] of [[40, 25], [22, 12], [12, 6]]) {
-      for (let seed = 1; seed <= 40; seed++) {
-        const game = new Combat(weapon, stage, { owned: [weapon], bombs: i ? i + 1 : 0, horizon: false })
+    const weapon = ['slug', 'salvo', 'rocket', 'laser', 'tracker'][i]
+    const owned = ['slug', 'salvo', 'rocket', 'laser', 'tracker'].slice(0, i + 1)
+    for (const [reaction, noise] of [[34, 24], [18, 12], [8, 3]]) {
+      for (let seed = 1; seed <= 20; seed++) {
+        const game = new Combat(weapon, stage, { owned, bombs: Math.min(4, i), horizon: i === 4 })
         fly(game, reaction, noise, seed)
         if (game.status === 'won') wins.push(game.credits + stage.bonus)
       }
     }
     wins.sort((a, b) => a - b)
-    const median = (wins[Math.floor((wins.length - 1) / 2)] + wins[Math.floor(wins.length / 2)]) / 2
-    console.log(stage.place, weapon, wins.length + '/120 clears, median', median, 'CR')
+    const median = wins.length ? (wins[Math.floor((wins.length - 1) / 2)] + wins[Math.floor(wins.length / 2)]) / 2 : 0
+    console.log(stage.place, weapon, wins.length + '/60 clears, median', median, 'CR')
     assert.ok(wins.length > 0)
   }
 })

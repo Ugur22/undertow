@@ -669,9 +669,11 @@ export class FlightView {
       this.text(this.pickupNotice.text, x, y, cyan, 14)
     }
     if (boss?.nextSpecial && game.stage) {
-      ctx.fillStyle = '#20091bdf'
-      ctx.fillRect(WIDTH / 2 - 100, 4, 200, 21)
-      this.text('II · ' + game.stage.special.toUpperCase(), WIDTH / 2, 19, '#ffac90', 13)
+      const overdrive = boss.hp <= boss.maxHp / 4
+      ctx.fillStyle = overdrive ? '#330816eb' : '#20091bdf'
+      ctx.fillRect(WIDTH / 2 - 112, 4, 224, 21)
+      const phaseLabel = (overdrive ? 'III · ' : 'II · ') + game.stage.special.toUpperCase() + (overdrive ? ' · OVERDRIVE' : '')
+      this.text(phaseLabel, WIDTH / 2, 19, overdrive ? gold : '#ffac90', 13)
     }
     if (this.wreck) {
       const t = this.wreck.age

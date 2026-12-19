@@ -51,10 +51,14 @@ export function shopRadio(line: string) {
     play('sine', 970, 1240, .09, .12, { delay: .04 })
   }
   const synth = window.speechSynthesis
-  const voices = synth?.getVoices().filter(v => v.localService && /^en\b/i.test(v.lang))
+  const voices = synth?.getVoices().filter(v => /^tr([-_]|$)/i.test(v.lang))
   if (!voices?.length) return
+  const male = /Cem|Tolga|Ahmet|Onur/i
   const message = new SpeechSynthesisUtterance(line)
-  message.voice = voices.find(v => /Daniel|David|Alex|James/i.test(v.name)) ?? voices[0]
+  message.voice = voices.find(v => v.localService && male.test(v.name))
+    ?? voices.find(v => male.test(v.name))
+    ?? voices.find(v => v.localService)
+    ?? voices[0]
   message.lang = message.voice.lang
   message.volume = .75
   message.onend = message.onerror = () => {
