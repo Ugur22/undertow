@@ -1,0 +1,933 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Combat, horizonBossDamage, horizonDuration, horizontal, railPath, vertical } from './src/combat.ts'
+import { buySupply, supplies, missionLoan, outfit, price, readPilot, sell, settle, slots, stages } from './src/campaign.ts'
+
+const tick = game => game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false })
+
+test('equal time steering horizontally, vertically or diagonally covers the same screen distance', () => {
+  const distance = (dx, dy) => {
+    const game = new Combat('slug')
+    const { x, y } = game.player
+    for (let i = 0; i < 48; i++) game.step(1 / 120, { dx, dy, fire: false, bomb: false })
+    return Math.hypot((game.player.x - x) * 600 / 480, (game.player.y - y) * 480 / 640)
+  }
+  const across = distance(1, 0)
+  assert.ok(across > 0)
+  assert.ok(Math.abs(distance(0, -1) - across) < .01)
+  assert.ok(Math.abs(distance(Math.SQRT1_2, -Math.SQRT1_2) - across) < .01)
+})
+
+test('Broadside catches both incoming wingmen 200 ms after the opening kill without chaining', () => {
+  const game = new Combat('broadside')
+  for (let i = 0; i < 360 && !game.cores.length; i++) {
+    game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+  }
+  assert.equal(game.cores.length, 1)
+  assert.equal(game.credits, 10)
+  assert.ok(game.enemies.every(e => e.y < 0))
+  for (let i = 0; i < 23; i++) tick(game)
+  assert.equal(game.credits, 10)
+  tick(game)
+  assert.equal(game.events.find(e => e.kind === 'broadside')?.value, 2)
+  assert.equal(game.credits, 30)
+  assert.equal(game.cores.length, 1)
+  assert.equal(game.cores[0].strikes.length, 2)
+  for (let i = 0; i < 30; i++) tick(game)
+  assert.equal(game.cores.length, 0)
+  assert.equal(game.credits, 30)
+})
+
+test('Broadside hits the closest target on each flank once, using screen distances', () => {
+  const game = new Combat('broadside')
+  game.cores.push({ x: 240, y: 200, age: 0 })
+  const turret = (x, y) => ({ kind: 'turret', x, y, origin: x, age: 0, hp: 13, flash: 0, nextVolley: 2 })
+  game.enemies.push(turret(140, 189), turret(180, 189), turret(300, 269), turret(361, 189), turret(241, 150))
+  for (let i = 0; i < 50; i++) tick(game)
+  assert.deepEqual(game.enemies.map(e => e.hp), [13, 10, 10, 13, 13])
+  game.cores.push({ x: 240, y: 200, age: 0 })
+  game.enemies.splice(0, 3)
+  for (let i = 0; i < 24; i++) tick(game)
+  assert.equal(game.cores.length, 0)
+  assert.deepEqual(game.enemies.map(e => e.hp), [13, 13])
+  assert.ok(!game.events.some(e => e.kind === 'broadside'))
+})
+
+test('Broadside belongs to the cannon round fired before a switch and is suspended by Surge', () => {
+  for (const [weapon, surge, expected] of [['broadside', false, 1], ['slug', false, 0], ['broadside', true, 0]]) {
+    const game = new Combat(weapon)
+    if (surge) game.activateSurge()
+    game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+    game.loadout = weapon === 'slug' ? 'broadside' : 'slug'
+    game.enemies.push({ kind: 'turret', x: 240, y: 470, origin: 240, age: 0, hp: 1, flash: 0, nextVolley: 2 })
+    for (let i = 0; i < 10; i++) tick(game)
+    assert.equal(game.credits, 40)
+    assert.equal(game.cores.length, expected)
+  }
+})
+
+const trigger = game => game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false, horizon: true })
+
+test('Event Horizon is a permanent unlock with one activation per flight, independent of guns and nukes', () => {
+  for (const run of ['campaign', 'arcade']) {
+    const pilot = readPilot(run)
+    const stage = run === 'campaign' ? stages[0] : undefined
+    const fresh = new Combat('slug', stage, pilot)
+    trigger(fresh)
+    assert.equal(fresh.well, undefined)
+    assert.ok(!slots.includes('horizon'))
+    pilot.bank = supplies.horizon[run] - 1
+    assert.equal(buySupply(pilot, run, 'horizon'), false)
+    pilot.bank++
+    assert.ok(buySupply(pilot, run, 'horizon'))
+    assert.equal(pilot.bank, 0)
+    pilot.bank = 5000
+    assert.equal(buySupply(pilot, run, 'horizon'), false)
+    assert.equal(pilot.bank, 5000)
+    const saved = readPilot(run, JSON.stringify(pilot))
+    const game = new Combat('slug', stage, saved)
+    trigger(game)
+    assert.ok(game.well)
+    assert.equal(game.loadout, 'slug')
+    assert.equal(game.bombs, 0)
+    game.loadout = 'broadside'
+    let collapses = 0
+    for (let i = 0; i < horizonDuration * 120 + 100; i++) {
+      trigger(game)
+      collapses += game.events.filter(e => e.kind === 'collapse').length
+    }
+    assert.equal(collapses, 1)
+    assert.equal(game.well, undefined)
+    assert.equal(game.horizonReady, false)
+    assert.equal(new Combat('slug', stage, saved).horizonReady, true)
+  }
+})
+
+test('the vortex swallows distant enemies and hostile shots but leaves player, repairs and friendly rounds alone', () => {
+  const pilot = { ...readPilot('campaign'), horizon: true }
+  const game = new Combat('slug', stages[0], pilot)
+  const turret = { ...opponent('turret', 456), y: 545 }
+  const orb = { kind: 'orb', x: 23, y: 25, vx: -110, vy: -200, guidance: .3 }
+  const slug = { kind: 'slug', x: 55, y: 450, vx: 0, vy: -100 }
+  game.enemies.push(turret)
+  game.shots.push(orb, slug)
+  game.repairs.push({x: 235, y: 170})
+  const distance = p => Math.hypot((p.x - 240) * horizontal, (p.y - 280) * vertical)
+  const start = [distance(turret), distance(orb)]
+  trigger(game)
+  for (let i = 0; i < 40; i++) tick(game)
+  assert.ok(distance(turret) < start[0] - 50)
+  assert.ok(distance(orb) < start[1] - 80)
+  for (let i = 0; i < 150; i++) tick(game)
+  assert.equal(game.enemies.length, 0)
+  assert.deepEqual(game.shots, [slug])
+  assert.equal(slug.x, 55)
+  assert.equal(game.credits, 4)
+  assert.equal(game.repairs[0].x, 235)
+  assert.deepEqual(game.player, { x: 240, y: 536 })
+})
+
+test('bosses resist the pull and take one collapse hit, with no rails hanging over the player', () => {
+  const game = new Combat('slug', stages[4], { ...readPilot('campaign'), horizon: true })
+  const boss = { ...opponent('boss'), hp: 200, maxHp: 550 }
+  game.enemies.push(boss)
+  tick(game)
+  assert.ok(game.rails.length)
+  trigger(game)
+  for (let i = 1; i < horizonDuration * 120 - 1; i++) tick(game)
+  assert.equal(game.rails.length, 0)
+  assert.equal(boss.hp, 200)
+  tick(game)
+  assert.equal(boss.hp, 200 - horizonBossDamage)
+  assert.equal(game.well, undefined)
+  assert.equal(game.hp, 100)
+})
+
+test('legacy Horizon ownership migrates out of slot nine without losing credits or guns', () => {
+  const pilot = readPilot('campaign', JSON.stringify({
+    bank: 700, best: 96, equipped: 'horizon', owned: ['slug', 'horizon', 'spread'], cleared: 4,
+  }))
+  assert.deepEqual(pilot, { bank: 700, best: 96, equipped: 'slug', owned: ['slug', 'spread'], cleared: 4, bombs: 0, horizon: true })
+  assert.deepEqual(readPilot('campaign', JSON.stringify(pilot)), pilot)
+})
+
+test('nukes cost credits, cap at five and stay spent across saves, losses and aborts', () => {
+  for (const run of ['campaign', 'arcade']) {
+    const pilot = readPilot(run)
+    const cost = supplies.bomb[run]
+    assert.equal(buySupply(pilot, run, 'bomb'), false)
+    pilot.bank = cost * 6
+    for (let i = 0; i < 5; i++) assert.ok(buySupply(pilot, run, 'bomb'))
+    assert.equal(buySupply(pilot, run, 'bomb'), false)
+    assert.equal(pilot.bank, cost)
+    const stage = run === 'campaign' ? stages[4] : undefined
+    for (const outcome of ['lost', 'aborted', 'won']) {
+      const game = new Combat('slug', stage, pilot)
+      game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: true })
+      pilot.bombs = game.bombs
+      settle(pilot, 0, outcome, stage)
+    }
+    assert.equal(readPilot(run, JSON.stringify(pilot)).bombs, 2)
+    assert.equal(readPilot(run, JSON.stringify({ ...pilot, bombs: -1 })).bombs, 0)
+    assert.equal(readPilot(run, JSON.stringify({ ...pilot, bombs: 99 })).bombs, 5)
+  }
+})
+
+test('releasing a charged Eclipse gives more arcs and a faster recharge than holding fire', () => {
+  function burst(manual) {
+    const game = new Combat('eclipse')
+    for (let i = 0; i < 240; i++) {
+      game.step(1 / 120, { dx: 0, dy: 0, fire: !manual || i < 180, bomb: false })
+      if (game.arcs.length) return { arcs: game.arcs.length, cooldown: game.eclipse.cooldown }
+    }
+    assert.fail('Expected a burst')
+  }
+  const manual = burst(true)
+  const auto = burst(false)
+  assert.equal(manual.arcs, 3)
+  assert.equal(auto.arcs, 1)
+  assert.ok(manual.cooldown < auto.cooldown)
+})
+
+test('only a manual Eclipse release can reach enemies outside the shield lane', () => {
+  function fireAtFlank(manual) {
+    const game = new Combat('eclipse')
+    for (let i = 0; i < 180; i++) game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+    game.enemies.push({ kind: 'scout', x: 80, origin: 80, y: 120, hp: 3, age: 0, nextVolley: 2, flash: 0 })
+    for (let i = 0; i < 36; i++) game.step(1 / 120, { dx: 0, dy: 0, fire: !manual, bomb: false })
+    return game.credits
+  }
+  assert.equal(fireAtFlank(false), 0)
+  assert.ok(fireAtFlank(true) > 0)
+})
+
+test('holding Eclipse at the starting position cannot clear Breakwater unaided', () => {
+  const game = new Combat('eclipse')
+  for (let i = 0; i < 180 * 120 && game.status === 'playing'; i++) {
+    game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+  }
+  assert.equal(game.status, 'lost')
+})
+
+test('cannon pairs carry momentum independently through a reversal and lose lateral speed', () => {
+  const game = new Combat('slug')
+  const move = dx => game.step(1 / 120, { dx, dy: 0, fire: true, bomb: false })
+  for (let i = 0; i < 30; i++) move(1)
+  const [left, right] = game.shots.slice(-2)
+  const { x, vx } = left
+  assert.ok(vx > 0)
+  for (let i = 0; i < 30; i++) move(-1)
+  assert.ok(left.x > x && left.vx > 0 && left.vx < vx)
+  assert.ok(Math.abs(right.x - left.x - 31) < 1e-6)
+  assert.ok(game.shots.at(-1).vx < 0)
+  for (let i = 0; i < 13; i++) move(0)
+  assert.equal(game.shots.at(-1).vx, 0)
+})
+
+test('holding a turn into a wall leaves newly fired rounds straight', () => {
+  const game = new Combat('slug')
+  game.player.x = 454
+  game.step(1 / 120, { dx: 1, dy: 0, fire: true, bomb: false })
+  assert.deepEqual(game.shots.map(s => s.vx), [0, 0])
+})
+
+test('Eclipse catches up to eight orbs, releases on demand, then leaves the jet exposed', () => {
+  const game = new Combat('eclipse')
+  const fire = () => game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+  for (let i = 0; i < 9; i++) game.shots.push({ x: 240, y: 460, kind: 'orb', vx: 0, vy: 150 })
+  fire()
+  assert.equal(game.eclipse.captured, 8)
+  assert.equal(game.shots.filter(s => s.kind === 'orb').length, 1)
+  assert.equal(game.hp, 100)
+  tick(game)
+  assert.equal(game.arcs.length, 9)
+  assert.equal(game.eclipse.captured, 0)
+  for (let i = 0; i < 70; i++) fire()
+  assert.equal(game.hp, 88)
+  assert.equal(game.eclipse.charge, 0)
+})
+
+test('holding fire repeatedly discharges Eclipse into actual enemy formations', () => {
+  const game = new Combat('eclipse')
+  let bursts = 0, reflected = 0
+  for (let i = 0; i < 20 * 120; i++) {
+    game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+    for (const event of game.events) {
+      if (event.kind !== 'eclipse') continue
+      bursts++
+      if (event.value > 3 && game.arcs.some(arc => arc.to.y > 0)) reflected++
+    }
+  }
+  assert.ok(bursts > 1)
+  assert.ok(reflected > 0)
+  assert.ok(game.credits > 0)
+})
+
+test('both portraits pay once and a gold S protects against one lethal hit', () => {
+  const game = new Combat('slug')
+  for (let frame = 0; frame < 850; frame++) tick(game)
+  const bank = game.credits
+  for (const item of game.pickups) {
+    game.player = { x: item.x, y: item.y }
+    tick(game)
+  }
+  tick(game)
+  assert.equal(game.pickups.length, 0)
+  assert.equal(game.credits, bank + 100)
+  assert.equal(game.lives, 1)
+  const hit = () => {
+    game.shots.push({ ...game.player, kind: 'orb', vx: 0, vy: 0 })
+    tick(game)
+  }
+  game.hp = 1
+  game.invincible = 0
+  hit()
+  assert.equal(game.status, 'playing')
+  assert.equal(game.lives, 0)
+  assert.equal(game.hp, 100)
+  assert.equal(game.invincible, 3)
+  hit()
+  assert.equal(game.hp, 100)
+  game.invincible = 0
+  game.hp = 1
+  hit()
+  assert.equal(game.status, 'lost')
+})
+
+test('a second press during the fuse combines two bombs, ignoring extra taps', () => {
+  const game = new Combat('slug', undefined, { ...readPilot('arcade'), bombs: 5 })
+  const events = []
+  for (let frame = 0; frame < 118; frame++) {
+    game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: [0, 40, 65].includes(frame) })
+    events.push(...game.events.map(e => e.kind))
+  }
+  assert.equal(game.bombs, 3)
+  assert.deepEqual(events, ['release', 'link', 'ignite'])
+  game.enemies.push({ kind: 'boss', hp: 380, age: 2, nextVolley: 5, flash: 0 })
+  game.shots.push({ kind: 'orb', x: 40, y: 120, vx: 0, vy: 0 })
+  for (let i = 0; i < 10; i++) {
+    tick(game)
+    events.push(...game.events.map(e => e.kind))
+  }
+  assert.equal(events.filter(kind => kind === 'hyper').length, 1)
+  assert.equal(events.includes('bomb'), false)
+  assert.equal(game.enemies[0].hp, 316)
+  assert.equal(game.shots.length, 0)
+  assert.equal(game.bomb, undefined)
+})
+
+test('a lone remaining bomb cannot be upgraded by another press', () => {
+  const game = new Combat('slug')
+  game.bombs = 1
+  const events = []
+  for (let frame = 0; frame < 125; frame++) {
+    game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: frame === 0 || frame === 85 })
+    events.push(...game.events.map(e => e.kind))
+  }
+  assert.equal(game.bombs, 0)
+  assert.deepEqual(events, ['release', 'ignite', 'bomb'])
+})
+
+test('a full stock holds five bombs and a sixth launch is ignored', () => {
+  const game = new Combat('slug', undefined, { ...readPilot('arcade'), bombs: 5 })
+  for (let i = 0; i < 6; i++) {
+    game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: true })
+    assert.equal(Boolean(game.bomb), i < 5)
+    assert.equal(game.bombs, Math.max(0, 4 - i))
+    for (let frame = 0; frame < 125; frame++) tick(game)
+  }
+})
+
+test('holding fire pulses both blue beams every 400 ms', () => {
+  const game = new Combat('laser')
+  const pulses = []
+  for (let frame = 0; frame < 240; frame++) {
+    game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+    if (game.events.some(event => event.kind === 'laser')) {
+      assert.equal(game.beams.length, 2)
+      pulses.push(frame)
+    }
+  }
+  assert.deepEqual(pulses, [0, 48, 96, 144, 192])
+})
+
+test('one surge per flight fires both lasers automatically for ten seconds and restores rockets', () => {
+  const game = new Combat('salvo')
+  assert.ok(game.activateSurge())
+  let pulses = 0, tracked = 0
+  for (let i = 0; i < 1200; i++) {
+    tick(game)
+    if (i === 600) assert.equal(game.activateSurge(), false)
+    if (game.events.some(event => event.kind === 'laser')) {
+      pulses++
+      assert.equal(game.beams.filter(beam => !beam.to).length, 2)
+      if (game.beams.some(beam => beam.to)) tracked++
+    }
+    if (i === 1198) assert.ok(game.surgeLeft > 0)
+  }
+  assert.equal(pulses, 25)
+  assert.ok(tracked > 0)
+  assert.equal(game.surgeLeft, 0)
+  assert.equal(game.activateSurge(), false)
+  game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+  assert.equal(game.beams.length, 0)
+  assert.equal(game.shots.filter(shot => shot.kind === 'salvo').length, 2)
+})
+
+test('repair packs collect at the nose and wings, but not outside the jet', () => {
+  for (const [dx, dy] of [[0, -38], [24, 30], [-24, 30], [0, 0]]) {
+    const game = new Combat('slug')
+    game.hp = 60
+    game.repairs.push({ x: game.player.x + dx, y: game.player.y + dy })
+    tick(game)
+    assert.equal(game.hp, 85)
+    assert.equal(game.events[0].value, 25)
+    assert.equal(game.repairs.length, 0)
+    tick(game)
+    assert.equal(game.hp, 85)
+  }
+  const game = new Combat('slug')
+  game.hp = 60
+  game.repairs.push({ x: game.player.x, y: game.player.y + 70 })
+  tick(game)
+  assert.equal(game.hp, 60)
+  assert.equal(game.repairs.length, 1)
+})
+
+test('campaign packs collect once even at full armor and still repair after damage', () => {
+  const game = new Combat('slug', stages[0])
+  for (const [hp, reserve, kind, value] of [
+    [100, 25, 'armor', 0],
+    [100, 13, 'armor', 12],
+    [60, 0, 'repair', 25],
+    [95, 0, 'repair', 5],
+  ]) {
+    game.hp = hp
+    game.reserve = reserve
+    game.repairs.push({ ...game.player })
+    tick(game)
+    assert.equal(game.repairs.length, 0)
+    assert.equal(game.events[0].kind, kind)
+    assert.equal(game.events[0].value, value)
+    assert.equal(game.hp, Math.min(100, hp + 25))
+    assert.equal(game.reserve, hp === 100 ? 25 : 0)
+    tick(game)
+    assert.equal(game.events.length, 0)
+  }
+})
+
+test('full hull collects once and reserve armor absorbs damage before hull', () => {
+  const game = new Combat('slug')
+  game.repairs.push({ ...game.player })
+  tick(game)
+  assert.equal(game.events[0].kind, 'armor')
+  assert.equal(game.repairs.length, 0)
+  assert.equal(game.reserve, 25)
+  tick(game)
+  assert.equal(game.events.length, 0)
+  for (const [reserve, hp] of [[13, 100], [1, 100], [0, 89]]) {
+    game.invincible = 0
+    game.shots.push({ ...game.player, kind: 'orb', vx: 0, vy: 0 })
+    tick(game)
+    assert.equal(game.reserve, reserve)
+    assert.equal(game.hp, hp)
+  }
+})
+
+for (const firing of [true, false]) {
+  test('collect the first enemy drop with fire ' + (firing ? 'held' : 'released'), () => {
+    const game = new Combat('slug')
+    for (let frame = 0; frame < 120 * 20; frame++) {
+      const pack = game.repairs[0]
+      const target = pack ?? game.enemies.filter(e => e.y < game.player.y - 40).sort((a, b) => b.y - a.y)[0]
+      const dx = target ? Math.sign(target.x - game.player.x) : 0
+      const fire = firing || !pack
+      const hp = game.hp
+      game.step(1 / 120, { dx, dy: 0, fire, bomb: false })
+      const event = game.events.find(e => e.kind === 'repair')
+      if (!event) continue
+      assert.equal(fire, firing)
+      assert.equal(game.repairs.length, 0)
+      assert.ok(game.hp > hp)
+      assert.equal(game.hp, Math.min(100, hp + 25))
+      assert.equal(event.value, game.hp - hp)
+      return
+    }
+    assert.fail('No repair collected in the opening waves')
+  })
+}
+
+test('twin side weapons shift normal bullets inward while firing side weapons outside them', () => {
+  for (const loadout of ['laser', 'salvo', 'spread']) {
+    const game = new Combat(loadout)
+    game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+    assert.equal(game.cannonMount, 'inner')
+    const slugs = game.shots.filter(s => s.kind === 'slug')
+    assert.equal(slugs.length, 2)
+    const slugOffset = Math.abs(slugs[0].x - game.player.x)
+    assert.ok(slugOffset > 0 && slugOffset < 10)
+    assert.ok(Math.abs(slugs[0].x + slugs[1].x - 2 * game.player.x) < 1e-6)
+    if (loadout === 'laser') {
+      assert.equal(game.beams.length, 2)
+      for (const beam of game.beams) assert.ok(Math.abs(beam.offset) > slugOffset)
+    } else {
+      const sideShots = game.shots.filter(s => s.kind === loadout)
+      assert.equal(sideShots.length, 2)
+      for (const shot of sideShots) assert.ok(Math.abs(shot.x - game.player.x) > slugOffset)
+    }
+  }
+})
+
+test('single central weapons fire from the centerline with normal bullets on the wings', () => {
+  for (const loadout of ['tracker', 'rocket', 'eclipse']) {
+    const game = new Combat(loadout)
+    game.enemies.push({ kind: 'turret', x: 240, origin: 240, y: 120, hp: 13, maxHp: 13, age: 0, nextVolley: 2, flash: 0, windup: 0, volleys: 0 })
+    game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+    assert.equal(game.cannonMount, 'wing')
+    const slugs = game.shots.filter(s => s.kind === 'slug')
+    assert.equal(slugs.length, 2)
+    const slugOffset = Math.abs(slugs[0].x - game.player.x)
+    assert.ok(slugOffset > 12)
+    if (loadout === 'tracker') {
+      assert.equal(game.beams.length, 1)
+      assert.equal(game.beams[0].offset, 0)
+    } else if (loadout === 'rocket') {
+      const rockets = game.shots.filter(s => s.kind === 'rocket')
+      assert.equal(rockets.length, 1)
+      assert.equal(rockets[0].x, game.player.x)
+    }
+  }
+})
+
+test('switching weapons and activating laser surge dynamically reposition bullets and beams', () => {
+  const game = new Combat('tracker')
+  game.enemies.push({ kind: 'scout', x: 240, origin: 240, y: 120, hp: 30, maxHp: 30, age: 0, nextVolley: 2, flash: 0, windup: 0, volleys: 0 })
+  game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+  const wingOffset = Math.abs(game.shots.find(s => s.kind === 'slug').x - game.player.x)
+
+  game.loadout = 'laser'
+  for (let i = 0; i < 12; i++) game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+  const innerOffset = Math.abs(game.shots.filter(s => s.kind === 'slug').at(-1).x - game.player.x)
+  assert.ok(innerOffset < wingOffset)
+
+  game.loadout = 'tracker'
+  assert.ok(game.activateSurge())
+  for (let i = 0; i < 12; i++) game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: false })
+  assert.equal(game.cannonMount, 'inner')
+  const surgeSlugOffset = Math.abs(game.shots.filter(s => s.kind === 'slug').at(-1).x - game.player.x)
+  const centerBeam = game.beams.find(b => b.to)
+  const sideBeams = game.beams.filter(b => !b.to)
+  assert.equal(centerBeam.offset, 0)
+  assert.equal(sideBeams.length, 2)
+  assert.ok(surgeSlugOffset > 0 && surgeSlugOffset < Math.abs(sideBeams[0].offset))
+
+  for (let i = 0; i < 1200; i++) tick(game)
+  assert.equal(game.surgeLeft, 0)
+  assert.equal(game.cannonMount, 'wing')
+})
+
+test('campaign starts with only cannons, separately from old Arcade saves', () => {
+  const pilot = readPilot('campaign')
+  assert.deepEqual(pilot, { bank: 0, owned: ['slug'], equipped: 'slug', best: 0, cleared: 0, bombs: 0, horizon: false })
+  const legacy = readPilot('arcade', JSON.stringify({ bank: 150, best: 250, owned: ['rocket'], equipped: 'rocket' }))
+  assert.equal(legacy.owned.length, 6)
+  assert.equal(legacy.equipped, 'rocket')
+  assert.equal(price('arcade', 'tracker'), 1000)
+  assert.deepEqual(readPilot('campaign', '{'), pilot)
+  assert.deepEqual(readPilot('campaign', JSON.stringify({ ...pilot, cleared: 99, owned: ['missing'], equipped: 'missing' })), pilot)
+  const game = new Combat('slug', stages[0])
+  assert.equal(game.activateSurge(), false)
+  game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: true })
+  assert.equal(game.bomb, undefined)
+  assert.deepEqual(game.shots.map(s => s.kind), ['slug', 'slug'])
+})
+
+test('mission loans are available on unlocked flights without changing the saved loadout or unlocking resale', () => {
+  const pilot = readPilot('campaign')
+  assert.equal(missionLoan(pilot), undefined)
+  assert.equal(missionLoan(pilot, stages[0]), undefined)
+  for (const [i, name] of ['broadside', 'eclipse', 'tracker'].entries()) {
+    const stage = stages[i + 1]
+    assert.equal(missionLoan(pilot, stage), undefined)
+    settle(pilot, 200, 'won', stages[i])
+    const before = JSON.stringify(pilot)
+    assert.equal(missionLoan(pilot, stage), name)
+    assert.equal(outfit(pilot, 'campaign', name), false)
+    assert.equal(sell(pilot, 'campaign', name), false)
+    assert.equal(JSON.stringify(pilot), before)
+  }
+  settle(pilot, 500, 'won', stages[3])
+  assert.equal(missionLoan(pilot, stages[4]), undefined)
+  assert.equal(missionLoan(pilot, stages[3]), 'tracker')
+  assert.ok(outfit(pilot, 'campaign', 'tracker'))
+  assert.equal(missionLoan(pilot, stages[3]), undefined)
+})
+
+test('a boss kill awards credits once and clears combat effects for the victory sequence', () => {
+  const game = new Combat('slug', stages[0])
+  const boss = opponent('boss')
+  boss.hp = 1
+  game.enemies.push(boss)
+  game.shots.push({ x: 240, y: 120, vx: 0, vy: -600, kind: 'slug' })
+  game.beams.push({ offset: 0, life: .2 })
+  game.arcs.push({ from: game.player, to: boss, bend: 30, life: .2 })
+  game.pickups.push({ x: 50, y: 50, at: 0, kind: 'credit' })
+  game.repairs.push({ x: 90, y: 90 })
+  tick(game)
+  assert.equal(game.status, 'won')
+  assert.equal(game.events.filter(e => e.target === 'boss' && e.kind === 'explode').length, 1)
+  for (const items of [game.shots, game.beams, game.arcs, game.pickups, game.repairs]) assert.equal(items.length, 0)
+  tick(game)
+  assert.equal(game.credits, 50)
+  assert.equal(game.events.length, 0)
+})
+
+test('defeat keeps half, abort pays nothing, and Arcade keeps the full payout', () => {
+  const pilot = readPilot('campaign')
+  assert.deepEqual(settle(pilot, 191, 'lost', stages[0]), { paid: 95, bonus: 0 })
+  assert.deepEqual(settle(pilot, 400, 'aborted', stages[0]), { paid: 0, bonus: 0 })
+  assert.equal(pilot.cleared, 0)
+  assert.equal(pilot.bank, 95)
+  assert.equal(pilot.best, 95)
+  const arcade = readPilot('arcade')
+  for (const outcome of ['won', 'lost', 'aborted']) settle(arcade, 191, outcome)
+  assert.equal(arcade.bank, 573)
+})
+
+test('old credits cannot skip mission requirements and purchased gear remains available', () => {
+  const pilot = readPilot('campaign', JSON.stringify({ bank: 1625, cleared: 1, owned: ['slug'], equipped: 'slug', best: 1275 }))
+  for (const name of slots.slice(2)) assert.equal(outfit(pilot, 'campaign', name), false)
+  assert.equal(outfit(pilot, 'campaign', 'salvo'), true)
+  assert.equal(outfit(pilot, 'campaign', 'slug'), true)
+  assert.equal(outfit(pilot, 'campaign', 'salvo'), true)
+  assert.equal(pilot.bank, 1450)
+  assert.deepEqual(pilot.owned, ['slug', 'salvo'])
+  assert.deepEqual(readPilot('campaign', JSON.stringify(pilot)), pilot)
+  const legacy = readPilot('campaign', JSON.stringify({ ...pilot, owned: ['slug', 'tracker'], bank: 0 }))
+  assert.ok(outfit(legacy, 'campaign', 'tracker'))
+  assert.equal(legacy.bank, 0)
+})
+
+test('selling an equipped weapon returns the current price once and saves the cannon fallback', () => {
+  const pilot = readPilot('campaign', JSON.stringify({ bank: 720, owned: ['slug', 'salvo'], equipped: 'salvo', best: 200, cleared: 3 }))
+  assert.ok(sell(pilot, 'campaign', 'salvo'))
+  assert.equal(sell(pilot, 'campaign', 'salvo'), false)
+  assert.equal(sell(pilot, 'campaign', 'slug'), false)
+  assert.deepEqual(readPilot('campaign', JSON.stringify(pilot)), {
+    bank: 895, bombs: 0, horizon: false, owned: ['slug'], equipped: 'slug', best: 200, cleared: 3,
+  })
+  assert.ok(outfit(pilot, 'campaign', 'salvo'))
+  assert.equal(pilot.bank, 720)
+})
+
+test('selling a spare laser preserves the loadout and disables Surge until repurchased', () => {
+  const pilot = { ...readPilot('campaign'), bank: 625, cleared: 4 }
+  const surge = () => new Combat(pilot.equipped, stages[4], pilot).surgeReady
+  assert.ok(outfit(pilot, 'campaign', 'laser'))
+  assert.ok(outfit(pilot, 'campaign', 'tracker'))
+  assert.ok(surge())
+  assert.ok(sell(pilot, 'campaign', 'laser'))
+  assert.equal(pilot.equipped, 'tracker')
+  assert.equal(surge(), false)
+  assert.ok(outfit(pilot, 'campaign', 'laser'))
+  assert.ok(surge())
+  assert.equal(pilot.bank, 0)
+})
+
+test('Arcade weapons cannot be sold', () => {
+  const pilot = { ...readPilot('arcade'), bank: 500 }
+  assert.ok(outfit(pilot, 'arcade', 'spread'))
+  assert.equal(sell(pilot, 'arcade', 'spread'), false)
+  assert.equal(pilot.bank, 0)
+  assert.ok(pilot.owned.includes('spread'))
+})
+
+test('a full wallet unlocks the shop in stages and exact prices are enforced', () => {
+  const tiers = [[], ['salvo'], ['spread', 'rocket'], ['laser', 'broadside'], ['tracker', 'eclipse']]
+  const available = new Set()
+  for (const [cleared, tier] of tiers.entries()) {
+    tier.forEach(name => available.add(name))
+    for (const name of slots.slice(1)) {
+      const cost = price('campaign', name)
+      const pilot = { ...readPilot('campaign'), cleared, bank: cost - 1 }
+      assert.equal(outfit(pilot, 'campaign', name), false)
+      pilot.bank++
+      assert.equal(outfit(pilot, 'campaign', name), available.has(name))
+      assert.equal(pilot.bank, available.has(name) ? 0 : cost)
+    }
+  }
+})
+
+test('only the next mission advances progress and pays a first-clear bonus', () => {
+  const pilot = readPilot('campaign')
+  assert.equal(settle(pilot, 0, 'won', stages[1]).bonus, 0)
+  assert.equal(pilot.cleared, 0)
+  for (const [i, stage] of stages.entries()) {
+    const before = pilot.bank
+    assert.equal(settle(pilot, 700, 'won', stage).bonus, stage.bonus)
+    assert.equal(settle(pilot, 500, 'won', stage).bonus, 0)
+    assert.equal(pilot.cleared, i + 1)
+    assert.equal(pilot.bank, before + 1200 + stage.bonus)
+  }
+  assert.deepEqual(readPilot('campaign', JSON.stringify(pilot)), pilot)
+})
+
+test('progress grants no free bombs, armor is capped, and surge needs both lasers', () => {
+  const game = owned => new Combat('slug', stages[1], { ...readPilot('campaign'), owned })
+  for (const stage of [...stages, undefined]) assert.equal(new Combat('slug', stage).bombs, 0)
+  assert.equal(game(['laser']).activateSurge(), false)
+  assert.equal(game(['tracker']).activateSurge(), false)
+  assert.equal(game(['laser', 'tracker']).activateSurge(), true)
+  for (const sim of [game(['slug']), new Combat('slug')]) {
+    sim.repairs.push({ ...sim.player }, { ...sim.player })
+    tick(sim)
+    assert.equal(sim.reserve, sim.stage ? 25 : 50)
+  }
+})
+
+function opponent(kind, x = 240) {
+  return { kind, x, origin: x, y: 120, hp: 100, maxHp: 100, age: 2, nextVolley: 10, volleys: 0, flash: 0, windup: 0 }
+}
+
+test('interceptors lead moving players and commit to the dive, skimmers evade incoming fire once', () => {
+  const game = new Combat('slug', stages[1])
+  const jet = opponent('interceptor', 80)
+  jet.age = 1
+  jet.nextVolley = 1.15
+  game.enemies.push(jet)
+  for (let n = 0; n < 20; n++) game.step(1 / 120, { dx: 1, dy: 0, fire: false, bomb: false })
+  const shot = game.shots[1]
+  assert.ok(shot.x + shot.vx * (game.player.y - shot.y) / shot.vy > game.player.x + 50)
+  for (let n = 0; n < 124; n++) tick(game)
+  const target = jet.diveX
+  assert.ok(target > jet.x)
+  game.player.x = 40
+  tick(game)
+  assert.equal(jet.diveX, target)
+  const skimmer = opponent('skimmer')
+  game.enemies.push(skimmer)
+  tick(game)
+  assert.equal(skimmer.x, 240)
+  game.shots.push({ x: 240, y: 270, kind: 'slug', vx: 0, vy: -690 })
+  for (let n = 0; n < 50; n++) tick(game)
+  assert.equal(skimmer.x, 322)
+  game.shots.push({ x: 322, y: 260, kind: 'slug', vx: 0, vy: -690 })
+  tick(game)
+  assert.equal(skimmer.x, 322)
+})
+
+test('hunter missiles steer toward the player then stop tracking at close range', () => {
+  const game = new Combat('slug', stages[2])
+  const hunter = opponent('hunter', 140)
+  hunter.nextVolley = 2
+  game.enemies.push(hunter)
+  game.player.x = 430
+  tick(game)
+  assert.ok(hunter.x > 140)
+  const missile = game.shots[0]
+  assert.ok(missile.guidance > 0)
+  const initial = missile.vx
+  game.player.x = 40
+  for (let n = 0; n < 40; n++) tick(game)
+  assert.ok(missile.vx < initial)
+  missile.y = game.player.y - 100
+  tick(game)
+  assert.equal(missile.guidance, 0)
+  const final = missile.vx
+  game.player.x = 430
+  tick(game)
+  assert.equal(missile.vx, final)
+})
+
+test('each boss activates a distinct second phase at half hull', () => {
+  const patterns = [[1, 0], [0, 2], [2, 1], [3, 0], [3, 2]]
+  for (const [index, stage] of stages.entries()) {
+    const game = new Combat('slug', stage)
+    const boss = opponent('boss')
+    game.enemies.push(boss)
+    tick(game)
+    assert.equal(boss.nextSpecial, undefined)
+    boss.hp = 50
+    tick(game)
+    assert.ok(boss.nextSpecial > boss.age)
+    assert.deepEqual([game.rails.length, game.shots.filter(s => s.guidance).length], patterns[index], stage.place)
+    if (stage.terrain === 'dunes') assert.equal(new Set(game.rails.map(r => r.countdown)).size, 3)
+    const next = boss.nextSpecial
+    tick(game)
+    assert.equal(boss.nextSpecial, next)
+  }
+})
+
+test('a moving boss aims through the original target without chasing a dodge', () => {
+  for (const dodge of [true, false]) {
+    const game = new Combat('slug', stages[0])
+    game.enemies.push({ ...opponent('boss'), hp: 50 })
+    tick(game)
+    if (dodge) game.player.x += 50
+    for (let i = 0; i < 115; i++) tick(game)
+    assert.equal(game.hp, 100)
+    assert.deepEqual(game.rails[0].target, { x: 240, y: 536 })
+    for (let i = 0; i < 60; i++) tick(game)
+    assert.equal(game.hp, dodge ? 100 : 82)
+    assert.equal(game.rails.length, 0)
+  }
+})
+
+test('all three Nightfall beams stay on their gun ports while the boss moves', () => {
+  const game = new Combat('slug', stages[4])
+  const boss = { ...opponent('boss'), hp: 50 }
+  game.enemies.push(boss)
+  for (let i = 0; i < 130; i++) {
+    tick(game)
+    assert.equal(game.rails.length, 3)
+    for (const [j, rail] of game.rails.entries()) {
+      const { x, y, ux, uy } = railPath(rail)
+      assert.equal(x, (boss.x + [-59, 0, 59][j]) * horizontal)
+      assert.equal(y, boss.y * vertical + (j === 1 ? 54 : 31))
+      const aimX = x + (536 * vertical - y) * ux / uy
+      assert.ok(Math.abs(aimX - [150, 240, 330][j] * horizontal) < .001)
+    }
+  }
+})
+
+test('a diagonal rail hits along its visible path only after the tip arrives', () => {
+  for (const position of ['behind', 'midpoint', 'target', 'below target x']) {
+    const game = new Combat('slug', stages[0])
+    const boss = { ...opponent('boss'), hp: 50 }
+    game.enemies.push(boss)
+    game.player.x = 100
+    for (let i = 0; i < 126; i++) tick(game)
+    const muzzleY = boss.y + 54 / vertical
+    if (position === 'behind') Object.assign(game.player, { x: boss.x, y: muzzleY - 8 })
+    if (position === 'midpoint') Object.assign(game.player, { x: (boss.x + 100) / 2, y: (muzzleY + 536) / 2 })
+    if (position === 'below target x') game.player.y = 598
+    for (let i = 0; i < 4; i++) tick(game)
+    assert.equal(game.hp, position === 'midpoint' ? 82 : 100, position)
+    for (let i = 0; i < 6; i++) tick(game)
+    assert.equal(game.hp, ['midpoint', 'target'].includes(position) ? 82 : 100, position)
+  }
+})
+
+test('Sandstorm fires from wing to nose to opposite wing and bombs cancel pending strikes', () => {
+  for (const cancel of [true, false]) {
+    const game = new Combat('slug', stages[3], { ...readPilot('campaign'), bombs: 1 })
+    game.enemies.push({ ...opponent('boss'), hp: 50 })
+    const cues = []
+    for (let i = 0; i < 240; i++) {
+      game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: cancel && i === 0 })
+      if (i === 0) assert.equal(game.rails.filter(r => r.countdown <= r.warning).length, 1)
+      for (const e of game.events) {
+        if (e.kind === 'charge' || e.kind === 'rail') cues.push([e.kind, Math.round(e.x - game.enemies[0].x)])
+      }
+    }
+    const sequence = [59, 0, -59].flatMap(x => [['charge', x], ['rail', x]])
+    // At detonation (1s), the nose gun has charged but hasn't fired.
+    assert.deepEqual(cues, cancel ? sequence.slice(0, 3) : sequence)
+    assert.equal(game.rails.length, 0)
+  }
+})
+
+test('a perfect Istanbul clear funds rockets without skipping the next shop tier', () => {
+  const game = new Combat('slug', stages[0])
+  let total = 0
+  game.invincible = 120
+  for (let frame = 0; frame < 60 * 120 && game.status === 'playing'; frame++) {
+    if (game.pickups.length) Object.assign(game.player, game.pickups[0])
+    for (const enemy of game.enemies) {
+      enemy.hp = 1
+      if (enemy.y > 0) game.shots.push({ kind: 'slug', x: enemy.x, y: enemy.y, vx: 0, vy: 0 })
+    }
+    tick(game)
+    for (const e of game.events) {
+      if (e.kind === 'credit' || e.kind === 'explode') total += e.value
+    }
+  }
+  assert.equal(game.status, 'won')
+  assert.equal(game.credits, total)
+  const payout = total + stages[0].bonus
+  assert.equal(payout, 281)
+  const pilot = readPilot('campaign')
+  settle(pilot, total, 'won', stages[0])
+  assert.equal(outfit(pilot, 'campaign', 'spread'), false)
+  assert.ok(outfit(pilot, 'campaign', 'salvo'))
+})
+
+test('each first clear funds a new weapon from an empty bank even with only the boss kill', () => {
+  const pilot = readPilot('campaign')
+  for (const [i, stage] of stages.entries()) {
+    const game = new Combat(pilot.equipped, stage, pilot)
+    game.enemies.push({ ...opponent('boss'), hp: 1 })
+    game.shots.push({ kind: 'slug', x: 240, y: 120, vx: 0, vy: 0 })
+    tick(game)
+    assert.equal(game.status, 'won')
+    pilot.bank = 0
+    settle(pilot, game.credits, game.status, stage)
+    const name = ['salvo', 'spread', 'laser', 'tracker', 'eclipse'][i]
+    assert.equal(buySupply(pilot, 'campaign', 'horizon'), false)
+    assert.ok(outfit(pilot, 'campaign', name), stage.place)
+  }
+})
+
+test('an existing pilot can buy double laser and seekers before Wadi Rum and surge in Dubai', () => {
+  const pilot = readPilot('campaign', JSON.stringify({ bank: 720, owned: ['slug', 'salvo'], equipped: 'salvo', best: 200, cleared: 3 }))
+  assert.ok(outfit(pilot, 'campaign', 'laser'))
+  assert.ok(outfit(pilot, 'campaign', 'rocket'))
+  assert.equal(pilot.bank, 95)
+  assert.equal(outfit(pilot, 'campaign', 'tracker'), false)
+  settle(pilot, 50, 'won', stages[3])
+  assert.ok(outfit(pilot, 'campaign', 'tracker'))
+  assert.ok(new Combat(pilot.equipped, stages[4], pilot).surgeReady)
+})
+
+function fly(game, reaction = 15, noise = 0, seed = 1) {
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
+  let dx = 0, next = 0, bossCount = 0
+  for (let frame = 0; frame < 180 * 120 && game.status === 'playing'; frame++) {
+    if (frame === next) {
+      next += noise ? Math.round(reaction * (.7 + random() * .6)) : reaction
+      const target = game.enemies.filter(e => e.y < 480).sort((a, b) => b.y - a.y)[0]
+      const delta = (target?.x ?? 240) - game.player.x + (random() * 2 - 1) * noise
+      dx = Math.abs(delta) > 17 ? Math.sign(delta) : 0
+    }
+    game.step(1 / 120, { dx, dy: 0, fire: true, bomb: game.hp < 45 && !game.invincible && !game.bomb })
+    if (game.events.some(e => e.kind === 'boss')) bossCount++
+  }
+  return bossCount
+}
+
+test('a fresh pilot can complete the route with upgrades funded by earlier flights', () => {
+  const pilot = readPilot('campaign')
+  for (const [index, stage] of stages.entries()) {
+    const name = ['slug', 'salvo', 'spread', 'laser', 'tracker'][index]
+    assert.ok(outfit(pilot, 'campaign', name))
+    for (let attempt = 0; attempt < 12 && pilot.cleared === index; attempt++) {
+      while (pilot.bombs < Math.min(5, index + 1) && pilot.bank >= supplies.bomb.campaign) buySupply(pilot, 'campaign', 'bomb')
+      const game = new Combat(pilot.equipped, stage, pilot)
+      const bosses = attempt ? fly(game, 12, 6, attempt) : fly(game)
+      assert.notEqual(game.status, 'playing')
+      if (game.status === 'won') assert.equal(bosses, 1)
+      pilot.bombs = game.bombs
+      settle(pilot, game.credits, game.status, stage)
+    }
+    assert.equal(pilot.cleared, index + 1, stage.place)
+  }
+  assert.equal(pilot.cleared, stages.length)
+})
+
+if (process.env.CAMPAIGN_BALANCE) test('campaign balance across reaction speeds', () => {
+  for (const [i, stage] of stages.entries()) {
+    const wins = []
+    const weapon = ['slug', 'salvo', 'spread', 'laser', 'tracker'][i]
+    for (const [reaction, noise] of [[40, 25], [22, 12], [12, 6]]) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const game = new Combat(weapon, stage, { owned: [weapon], bombs: i ? i + 1 : 0, horizon: false })
+        fly(game, reaction, noise, seed)
+        if (game.status === 'won') wins.push(game.credits + stage.bonus)
+      }
+    }
+    wins.sort((a, b) => a - b)
+    const median = (wins[Math.floor((wins.length - 1) / 2)] + wins[Math.floor(wins.length / 2)]) / 2
+    console.log(stage.place, weapon, wins.length + '/120 clears, median', median, 'CR')
+    assert.ok(wins.length > 0)
+  }
+})

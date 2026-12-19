@@ -1,0 +1,744 @@
+import Phaser from 'phaser'
+import './style.css'
+import { sprite, sticker, weapon } from './art'
+import { sound, enableAudio, toggleMute, setMusic, shopRadio, stopRadio } from './audio'
+import { campaignPortraitReward, Combat, horizontal, vertical, portraitReward, surgeDuration, type Loadout } from './combat'
+import { FlightView, screenWidth, screenHeight, rail } from './render'
+import { bombCapacity, buySupply, supplies, equipment, slots, stages, storageKeys, price, readPilot, outfit, requiredMission, missionLoan, sell, settle, type Run } from './campaign'
+
+type Mode = 'title' | 'flight' | 'paused' | 'result' | 'hangar' | 'help' | 'record' | 'route' | 'reset'
+const slotRange = '1–' + slots.length
+function load(run: Run) {
+  try { return readPilot(run, localStorage.getItem(storageKeys[run])) }
+  catch { return readPilot(run) }
+}
+const pilots = { campaign: load('campaign'), arcade: load('arcade') }
+let run: Run = 'campaign'
+let pilot = pilots.campaign
+let selected = 0
+let storageAvailable = true
+function save() {
+  try { localStorage.setItem(storageKeys[run], JSON.stringify(pilot)) }
+  catch { storageAvailable = false }
+}
+
+const el = (id: string) => document.getElementById(id)!
+const keys = new Set<string>()
+let pointer: { id: number; x: number; y: number; lastX: number; lastY: number } | undefined
+let bombPresses = 0
+let horizonPressed = false
+let mode: Mode = 'title'
+let game: Combat
+let view: FlightView
+let context: CanvasRenderingContext2D
+let remaining = 0
+let finish = 0
+let noticeTimer: number | undefined
+
+function syncMusic() {
+  if (document.hidden) setMusic('off')
+  else if (mode === 'flight' && game.status === 'playing') setMusic(game.enemies.some(e => e.kind === 'boss') ? 'boss' : 'flight')
+  else if (mode !== 'flight' && mode !== 'paused' && mode !== 'result') setMusic('title')
+  else setMusic('off')
+}
+
+function changeMode(next: Mode) {
+  if (mode === 'hangar') stopRadio()
+  mode = next
+  syncMusic()
+  document.body.dataset.mode = mode
+  el('dialog').hidden = mode === 'title' || mode === 'flight'
+  el('pause').hidden = mode !== 'flight'
+  if (mode === 'title') updateTitle()
+  el('armament').hidden = mode !== 'flight'
+  clearWeaponNotice()
+  if (mode === 'flight') {
+    showWeapon()
+    horizonButton.prepend(weapon('horizon'))
+    showSupplies()
+    surgeButton.hidden = !game.hasSurge
+    showSurge()
+  }
+  keys.clear()
+  pointer = undefined
+  bombPresses = 0
+  horizonPressed = false
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+}
+
+function updateTitle() {
+  const { bank, cleared, owned } = pilots.campaign
+  el('campaign').textContent = cleared || bank || owned.length > 1 ? 'Continue campaign' : 'Campaign'
+}
+updateTitle()
+
+function panel(next: Mode, heading: string, label: string, actions: [string, string][]) {
+  changeMode(next)
+  const terminal = next === 'route' || (next === 'hangar' && run === 'campaign')
+  el('terminal').hidden = !terminal
+  el('heading').hidden = terminal
+  el('dialog').scrollTop = 0
+  for (const tab of el('terminal').querySelectorAll('button')) {
+    tab.setAttribute('aria-pressed', String(tab.dataset.action === (next === 'route' ? 'route' : 'shop')))
+  }
+  el('eyebrow').textContent = label + (storageAvailable ? '' : ' · Session only')
+  el('bank').textContent = pilot.bank.toLocaleString() + ' CR'
+  el('heading').textContent = heading
+  el('content').replaceChildren()
+  el('actions').replaceChildren()
+  for (const [action, title] of actions) {
+    const button = document.createElement('button')
+    button.dataset.action = action
+    button.textContent = title
+    if (!el('actions').childElementCount) button.className = 'primary'
+    el('actions').append(button)
+  }
+}
+
+function equip(name: Loadout) {
+  if (!outfit(pilot, run, name)) return
+  save()
+  sound('select')
+}
+
+function showWeapon() {
+  const { loadout } = game
+  el('weapon-icon').replaceChildren(weapon(loadout))
+  el('weapon-name').textContent = equipment[loadout].name
+  el('weapon-slot').textContent = String(slots.indexOf(loadout) + 1)
+  showWeaponState()
+}
+
+function showWeaponState() {
+  const { charge, cooldown, captured } = game.eclipse
+  let state = game.loadout === missionLoan(pilot, game.stage) ? 'On loan' : 'Equipped'
+  if (game.surgeLeft) state = 'After surge'
+  else if (game.loadout === 'eclipse') {
+    if (cooldown > 0) state = 'Recharging'
+    else if (!charge) state = 'Hold fire'
+    else state = game.eclipseArcs === 3 ? 'Release now' : 'Caught ' + captured + '/8'
+  }
+  const label = el('weapon-state')
+  if (label.textContent !== state) label.textContent = state
+  const button = el('switch')
+  const charging = game.loadout === 'eclipse' && cooldown > 0 && !game.surgeLeft
+  if (charging) button.style.setProperty('--ready', (100 - 100 * cooldown / game.eclipse.rechargeTime) + '%')
+  else button.style.removeProperty('--ready')
+}
+
+const bombButton = el('bomb') as HTMLButtonElement
+const horizonButton = el('horizon') as HTMLButtonElement
+function showSupplies() {
+  bombButton.disabled = !game.bombs
+  el('bomb-count').textContent = '×' + game.bombs
+  horizonButton.hidden = !game.hasHorizon
+  horizonButton.disabled = !game.horizonReady
+  horizonButton.dataset.state = game.well ? 'active' : game.horizonReady ? 'ready' : 'spent'
+  const status = game.well ? 'Active' : game.horizonReady ? '×1' : 'Used'
+  el('horizon-state').textContent = status
+  horizonButton.setAttribute('aria-label', 'Event Horizon · ' + status)
+}
+
+const surgeButton = el('surge') as HTMLButtonElement
+function showSurge() {
+  const left = game.surgeLeft
+  const state = game.surgeReady ? 'ready' : left > 0 ? 'active' : 'spent'
+  if (state !== surgeButton.dataset.state) {
+    surgeButton.dataset.state = state
+    surgeButton.disabled = !game.surgeReady
+    showWeaponState()
+  }
+  const label = game.surgeReady ? surgeDuration + 's' : left > 0 ? Math.ceil(left) + 's' : 'Used'
+  if (el('surge-time').textContent !== label) el('surge-time').textContent = label
+  if (left > 0) surgeButton.style.setProperty('--charge', (100 * left / surgeDuration) + '%')
+}
+
+function activateSurge() {
+  if (mode !== 'flight' || !game.activateSurge()) return
+  clearWeaponNotice()
+  showSurge()
+}
+
+function clearWeaponNotice() {
+  window.clearTimeout(noticeTimer)
+  el('weapon-notice').textContent = ''
+}
+
+function switchWeapon(name: Loadout) {
+  if (mode !== 'flight' || game.status !== 'playing') return
+  clearWeaponNotice()
+  if (name === game.loadout) return
+  const borrowed = name === missionLoan(pilot, game.stage)
+  if (!borrowed && !pilot.owned.includes(name)) {
+    const item = equipment[name]
+    const mission = requiredMission(pilot, run, name)
+    el('weapon-notice').textContent = item.name + ' · ' + (mission ? 'Clear ' + mission.place : price(run, name) + ' CR')
+    noticeTimer = window.setTimeout(clearWeaponNotice, 1800)
+    return
+  }
+  if (borrowed) sound('select')
+  else equip(name)
+  game.loadout = name
+  showWeapon()
+}
+
+function cycleWeapon(direction: number) {
+  const index = slots.indexOf(mode === 'flight' ? game.loadout : pilot.equipped)
+  const loan = mode === 'flight' ? missionLoan(pilot, game.stage) : undefined
+  for (let i = 1; i < slots.length; i++) {
+    const name = slots[(index + direction * i + slots.length) % slots.length]
+    if (name !== loan && !pilot.owned.includes(name)) continue
+    if (mode === 'hangar') {
+      equip(name)
+      return hangar()
+    }
+    return switchWeapon(name)
+  }
+}
+
+function route() {
+  const stage = stages[selected]
+  panel('route', 'Flight plan', 'Hangar computer', [['launch', 'Launch · ' + stage.place], ['title', 'Main menu']])
+  const list = document.createElement('div')
+  list.className = 'missions'
+  const chart = document.createElement('div')
+  chart.className = 'chart'
+  chart.append((el('chart') as HTMLTemplateElement).content.cloneNode(true))
+  const points = [[72, 43], [166, 77], [103, 99], [184, 203], [448, 240]]
+  const course = chart.querySelector('#course')!
+  course.innerHTML = `<polyline points="${points.join(' ')}" fill="none" stroke="#a2c6d6" stroke-dasharray="4 4" stroke-width="1.5"/>
+    <polyline points="${points.slice(0, pilot.cleared + 1).join(' ')}" fill="none" stroke="#74e6e9" stroke-width="2"/>`
+  stages.forEach(({ place, region }, i) => {
+    const button = document.createElement('button')
+    const locked = i > pilot.cleared
+    const active = selected === i
+    button.disabled = locked
+    button.setAttribute('aria-pressed', String(active))
+    button.innerHTML = `<b>0${i + 1}</b><span>${place}<small>${region}</small></span><em>${locked ? 'Locked' : i < pilot.cleared ? 'Clear' : 'Next'}</em>`
+    button.onclick = () => {
+      selected = i
+      sound('select')
+      route()
+      el('actions').querySelector('button')?.focus({ preventScroll: true })
+    }
+    list.append(button)
+    const [x, y] = points[i]
+    const color = active ? '#ff944e' : locked ? '#9eb6c4' : '#82e9fc'
+    course.insertAdjacentHTML('beforeend', `<g transform="translate(${x} ${y})" fill="${color}">
+      ${active ? '<circle r="14" fill="none" stroke="#ff944e" stroke-width="2"/>' : ''}
+      <circle r="6" stroke="#061525" stroke-width="3"/>
+      <text x="${i === 4 ? -12 : 12}" y="${i === 2 || i === 4 ? 19 : -10}" text-anchor="${i === 4 ? 'end' : 'start'}">${place}</text></g>`)
+  })
+  const brief = document.createElement('div')
+  brief.className = 'brief'
+  brief.innerHTML = `<b>Target · ${stage.boss}</b><strong>${selected < pilot.cleared ? 'Replay' : '+' + stage.bonus + ' CR first clear'}</strong>
+    <p class="dispatch">${stage.objective}</p>
+    <p>${stage.briefing}</p>`
+  chart.append(brief)
+  const loadout = document.createElement('button')
+  loadout.className = 'loadout'
+  loadout.dataset.action = 'shop'
+  loadout.append(weapon(pilot.equipped), equipment[pilot.equipped].name)
+  const change = document.createElement('small')
+  change.textContent = 'Change ›'
+  loadout.append(change)
+  list.append(loadout)
+  const loan = missionLoan(pilot, stage)
+  if (loan) {
+    const trial = document.createElement('button')
+    trial.dataset.action = 'borrow'
+    trial.className = 'loadout trial'
+    trial.innerHTML = `<span>Fly with ${equipment[loan].name}<small>Free loan · This mission only</small></span>`
+    trial.prepend(weapon(loan))
+    list.append(trial)
+  }
+  el('content').append(list, chart)
+}
+
+function openRun(next: Run) {
+  run = next
+  pilot = pilots[run]
+  selected = Math.min(pilot.cleared, stages.length - 1)
+  if (run === 'campaign') route()
+  else hangar()
+}
+
+const shopLines: Record<Loadout, string> = {
+  slug: 'Back to the classics. I like your style, pilot.',
+  salvo: 'Two rockets. If you miss with both, you owe me tea.',
+  laser: 'Line them up, pilot. Those beams go straight through.',
+  spread: 'A whole squadron? Good. I fitted the wide barrels.',
+  rocket: 'You fly. Let the seekers do the chasing.',
+  tracker: 'Keep them in front of you. The laser does the rest.',
+  eclipse: 'Catch their shots. Wait for three arcs. Now give them back.',
+  broadside: 'Hit the one in the middle. Watch his friends.',
+}
+
+function shopMonitor(receipt?: string, reply?: string) {
+  const template = el('shop-radio') as HTMLTemplateElement
+  const screen = template.content.firstElementChild!.cloneNode(true) as HTMLElement
+  const line = screen.querySelector<HTMLElement>('.dialogue')!
+  const lasers = pilot.owned.includes('laser') && pilot.owned.includes('tracker')
+  const next = stages[pilot.cleared]
+  const message = next && slots.some(name => requiredMission(pilot, run, name) === next)
+    ? 'Clear ' + next.place + ' for new gear'
+    : 'Full refunds on guns'
+  const tip = pilot.cleared < 2 ? 'Defeat pays half. Aborting pays nothing.'
+    : lasers ? 'Laser Surge ready once per flight.' : 'Own both lasers to unlock Laser Surge.'
+  screen.querySelector('small')!.textContent = (receipt ?? message) + ' · ' + tip
+  const say = (text: string) => {
+    line.textContent = text
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      screen.querySelectorAll('i').forEach((bar, i) => {
+        bar.getAnimations().forEach(animation => animation.cancel())
+        bar.animate({ transform: ['scaleY(1)', 'scaleY(.25)', 'scaleY(1.2)', 'scaleY(.6)', 'scaleY(1)'] },
+          { duration: 300 + i * 31, iterations: 6 })
+      })
+    }
+    shopRadio(text)
+  }
+  const advice = [
+    [
+      'When Gatekeeper’s nose turns red, move. Trust me.',
+      'Let Kestrel’s missiles get close. Then cut across.',
+      'See the gap between Riptide’s lasers? Take it.',
+      'Sandstorm fires wing, nose, wing. Count the shots.',
+      'Save a bomb for Nightfall. You’ll thank me later.',
+    ][selected],
+    shopLines[pilot.equipped],
+    'Bring back any gun for a full refund. Nukes are sold by the piece.',
+    stages[selected].objective,
+  ]
+  let turn = 0
+  screen.querySelector('button')!.onclick = () => say(advice[turn++ % advice.length])
+  if (reply) say(reply)
+  else line.textContent = receipt ? shopLines[pilot.equipped]
+    : 'Heading to ' + stages[selected].place + '? Let’s see what I can fit on that jet.'
+  return screen
+}
+
+function supplyRack() {
+  const rack = document.createElement('div')
+  rack.className = 'supplies'
+  for (const item of ['bomb', 'horizon'] as const) {
+    const cost = supplies[item][run]
+    const nuke = item === 'bomb'
+    const full = nuke ? pilot.bombs >= bombCapacity : pilot.horizon
+    const button = document.createElement('button')
+    button.dataset.supply = item
+    button.disabled = full || pilot.bank < cost
+    const caption = document.createElement('span')
+    const info = document.createElement('small')
+    caption.textContent = nuke ? 'Nukes · ' + pilot.bombs + '/' + bombCapacity : 'Event Horizon'
+    info.textContent = nuke ? 'X / Shift · Unused nukes carry over.' : 'H · Pull in foes and shots once per flight.'
+    caption.append(info)
+    const tag = document.createElement('b')
+    tag.textContent = full ? (nuke ? 'Full' : 'Installed') : (nuke ? 'Buy +1' : 'Unlock') + ' · ' + cost + ' CR'
+    button.append(nuke ? sprite('warhead') : weapon('horizon'), caption, tag)
+    button.onclick = () => {
+      const scroll = el('dialog').scrollTop
+      if (!buySupply(pilot, run, item)) return
+      save()
+      sound('select')
+      hangar(supplies[item].name + (nuke ? ' loaded' : ' installed') + ' (−' + cost + ' CR)',
+        nuke ? 'Double tap to combine two nukes. Mind the fuse.' : 'I sold you a black hole. Keep it away from my tea.')
+      el('dialog').scrollTop = scroll
+    }
+    rack.append(button)
+  }
+  return rack
+}
+
+function hangar(receipt?: string, reply?: string) {
+  const campaign = run === 'campaign'
+  if (campaign) panel('hangar', 'Erdoğan’s shop', 'Hangar computer', [['route', 'Flight plan'], ['launch', 'Launch · ' + stages[selected].place]])
+  else panel('hangar', 'Choose weapon', 'Arcade · Breakwater', [['launch', 'Launch mission'], ['title', 'Main menu']])
+  if (campaign) el('content').append(shopMonitor(receipt, reply))
+  else {
+    const hint = document.createElement('p')
+    hint.textContent = window.matchMedia('(pointer: coarse)').matches
+      ? 'Laser Surge · Both lasers for 10s, once per flight.'
+      : 'Select with ' + slotRange + ' or Q / E. Press C for 10s of both lasers once per flight.'
+    el('content').append(hint)
+  }
+  el('content').append(supplyRack())
+  for (const [index, name] of slots.entries()) {
+    const cost = price(run, name)
+    const { info, name: title } = equipment[name]
+    const owned = pilot.owned.includes(name)
+    const mission = requiredMission(pilot, run, name)
+    const active = name === pilot.equipped
+    const button = document.createElement('button')
+    button.className = 'gear'
+    button.dataset.active = String(active)
+    button.dataset.slot = name
+    button.disabled = active || !!mission || (!owned && pilot.bank < cost)
+    const caption = document.createElement('span')
+    const desc = document.createElement('small')
+    caption.textContent = (index + 1) + ' · ' + title
+    desc.textContent = info
+    caption.append(desc)
+    const tag = document.createElement('b')
+    if (owned) tag.textContent = active ? 'Equipped' : 'Equip'
+    else if (mission) {
+      tag.className = 'requirement'
+      tag.textContent = 'Clear ' + mission.place + ' · ' + cost + '\u00a0CR'
+    }
+    else if (pilot.bank < cost) tag.textContent = cost + ' CR · ' + (cost - pilot.bank) + ' short'
+    else tag.textContent = 'Buy ' + cost + ' CR'
+    button.append(weapon(name), caption, tag)
+    button.onclick = () => {
+      const scroll = el('dialog').scrollTop
+      equip(name)
+      hangar(title + ' equipped' + (owned ? '' : ' (−' + cost + ' CR)'), owned ? undefined : shopLines[name])
+      el('dialog').scrollTop = scroll
+    }
+    if (!campaign || !owned || !cost) {
+      el('content').append(button)
+      continue
+    }
+    const trade = document.createElement('div')
+    trade.className = 'trade'
+    const resale = document.createElement('button')
+    resale.className = 'sell'
+    resale.textContent = 'Sell +' + cost + ' CR'
+    resale.setAttribute('aria-label', 'Sell ' + title + ' for ' + cost + ' CR')
+    resale.onclick = () => {
+      const scroll = el('dialog').scrollTop
+      if (!sell(pilot, run, name)) return
+      save()
+      sound('select')
+      hangar(title + ' sold (+' + cost + ' CR)' + (active ? ' · Twin cannon equipped' : ''),
+        active ? 'I put the twin cannon back on. Here’s your refund.' : 'Deal. Your credits are back, down to the last one.')
+      el('dialog').scrollTop = scroll
+    }
+    trade.append(button, resale)
+    el('content').append(trade)
+  }
+}
+
+function rows(items: string[][]) {
+  for (const [name, value] of items) {
+    const row = document.createElement('div')
+    row.className = 'stat'
+    const amount = document.createElement('b')
+    amount.textContent = value
+    row.append(name, amount)
+    el('content').append(row)
+  }
+}
+
+function missionLabel() {
+  return game.stage ? 'Mission 0' + (selected + 1) + ' · ' + game.stage.place : 'Arcade · Breakwater'
+}
+
+function stats(paid?: number) {
+  rows([
+    ['Armament', equipment[game.loadout].name + (pilot.owned.includes(game.loadout) ? '' : ' · Loan')],
+    ['Nukes remaining', String(game.bombs)],
+    ['Flight credits', game.credits + ' CR'],
+    ['Best sortie', pilot.best + ' CR'],
+  ])
+  if (game.stage && paid !== undefined && game.status !== 'won') {
+    rows([[game.status === 'lost' ? 'Defeat · 50% kept' : 'Aborted', '+' + paid + ' CR']])
+  }
+}
+
+function pause() {
+  if (mode !== 'flight' || game.status !== 'playing') return
+  panel('paused', 'Paused', missionLabel(), [['resume', 'Resume'], ['abort', game.stage ? 'Abort · 0 CR' : 'End sortie']])
+  stats()
+}
+
+function result() {
+  const won = game.status === 'won'
+  if (won) sound('won')
+  const { paid, bonus } = settle(pilot, game.credits, game.status === 'playing' ? 'aborted' : game.status, game.stage)
+  save()
+  const complete = bonus && pilot.cleared === stages.length
+  const heading = complete ? 'Campaign complete' : won ? 'Mission clear' : game.status === 'lost' ? 'Jet down' : 'Returned to base'
+  const actions: [string, string][] = game.stage
+    ? [['campaign', bonus && !complete ? 'Next mission' : 'Flight plan'], ['shop', 'Erdoğan’s shop'], ['launch', 'Replay']]
+    : [['hangar', 'Hangar'], ['launch', 'Fly again'], ['title', 'Main menu']]
+  panel('result', heading, missionLabel(), actions)
+  if (won || game.status === 'lost') el('heading').append(sticker(won ? 'won' : 'lost'))
+  if (game.stage && won) {
+    const report = document.createElement('p')
+    report.className = 'dispatch'
+    report.textContent = game.stage.report
+    el('content').append(report)
+  }
+  stats(paid)
+  if (bonus) {
+    rows([['First clear', '+' + bonus + ' CR']])
+    const unlocked = slots.filter(name => equipment[name].unlock === pilot.cleared && !pilot.owned.includes(name))
+    if (unlocked.length) rows([['Now for sale', unlocked.map(name => equipment[name].name).join(' · ')]])
+    if (!complete) rows([['Next mission', stages[pilot.cleared].place]])
+    else rows([['Route complete', 'All missions cleared']])
+  }
+  if (game.stage && won) rows([['Banked', '+' + (paid + bonus) + ' CR']])
+}
+
+function startAudio() {
+  enableAudio()
+  if (el('theme').hidden) return
+  el('theme').hidden = true
+  el('audio').setAttribute('aria-label', 'Mute')
+  el('audio').title = 'Sound (M)'
+  syncMusic()
+}
+
+function act(action: string) {
+  startAudio()
+  sound(action === 'launch' || action === 'borrow' ? 'launch' : 'select')
+  switch (action) {
+    case 'borrow':
+    case 'launch': {
+      if (run === 'campaign' && selected > pilot.cleared) return
+      const stage = run === 'campaign' ? stages[selected] : undefined
+      const loan = missionLoan(pilot, stage)
+      const borrow = action === 'borrow' || (mode === 'result' && game.loadout === loan)
+      game = new Combat(borrow && loan ? loan : pilot.equipped, stage, pilot)
+      view = new FlightView(context)
+      remaining = finish = 0
+      changeMode('flight')
+      view.draw(game, 0, 0)
+      break
+    }
+    case 'pause': pause(); break
+    case 'resume': changeMode('flight'); break
+    case 'abort': result(); break
+    case 'title': changeMode('title'); break
+    case 'campaign': openRun('campaign'); break
+    case 'arcade': openRun('arcade'); break
+    case 'route': route(); break
+    case 'shop':
+      if (mode === 'result' && game.status === 'won') selected = Math.min(pilot.cleared, stages.length - 1)
+      hangar()
+      break
+    case 'hangar': hangar(); break
+    case 'record':
+      run = 'campaign'
+      pilot = pilots.campaign
+      panel('record', 'Pilot record', 'Campaign', [['title', 'Main menu'], ['campaign', 'Flight plan'], ['reset', 'Reset campaign']])
+      rows([
+        ['Missions cleared', pilot.cleared + ' / ' + stages.length],
+        ['Arcade best', pilots.arcade.best.toLocaleString() + ' CR'],
+        ['Best sortie', pilot.best.toLocaleString() + ' CR'],
+        ['Weapons owned', pilot.owned.length + ' / ' + slots.length],
+        ['Equipped', equipment[pilot.equipped].name],
+      ])
+      break
+    case 'reset':
+      panel('reset', 'Start over?', 'Campaign', [['record', 'Cancel'], ['confirm-reset', 'Erase campaign']])
+      el('content').innerHTML = '<p>This erases campaign credits, weapons, records and mission progress. Arcade stays intact.</p>'
+      break
+    case 'confirm-reset':
+      pilots.campaign = pilot = readPilot('campaign')
+      save()
+      openRun('campaign')
+      break
+    case 'help':
+      panel('help', 'Controls', 'Flight manual', [['title', 'Main menu']])
+      rows([
+        ['Move', 'WASD / Arrows'], ['Fire', 'Space / Z'], ['Steer & fire', 'Hold & drag'],
+        ['Switch weapon', 'Q / E / Right click'], ['Select slot', slotRange], ['Nukes', 'X / Shift · Buy up to 5 in the shop'],
+        ['Event Horizon', 'H · Unlock once, use once per flight'],
+        ['Hyper blast', 'Launch two nukes within 1s'],
+        ['Pepe with çay', '+25 hull or armor'], ['Portrait', '+' + campaignPortraitReward + ' CR · Arcade +' + portraitReward], ['Gold S', '+1 life'],
+        ['Laser surge', 'C · 10s · Own both lasers'],
+        ['Pause', 'Esc / P'], ['Sound', 'M'], ['Fullscreen', 'F'],
+      ])
+      break
+  }
+}
+
+const menu = Array.from(document.querySelectorAll<HTMLButtonElement>('.menu button'))
+function highlight(button: HTMLButtonElement) {
+  for (const item of menu) item.classList.toggle('primary', item === button)
+}
+for (const button of menu) {
+  button.onfocus = () => highlight(button)
+  button.onpointerenter = () => {
+    if (document.activeElement?.matches('.menu button')) button.focus()
+    else highlight(button)
+  }
+}
+
+document.addEventListener('click', event => {
+  const button = (event.target as Element).closest<HTMLElement>('[data-action]')
+  if (button?.dataset.action) act(button.dataset.action)
+  else if (mode === 'title' && !el('theme').hidden) startAudio()
+})
+el('pause').onclick = pause
+surgeButton.onclick = activateSurge
+el('switch').onclick = () => cycleWeapon(1)
+bombButton.onclick = () => { bombPresses++ }
+horizonButton.onclick = () => { horizonPressed = true }
+el('audio').onclick = () => {
+  if (!el('theme').hidden) return startAudio()
+  enableAudio()
+  const muted = toggleMute()
+  el('audio').classList.toggle('muted', muted)
+  el('audio').setAttribute('aria-label', muted ? 'Unmute' : 'Mute')
+  if (!muted) sound('select')
+}
+el('fullscreen').hidden = !document.fullscreenEnabled
+el('fullscreen').onclick = () => {
+  if (document.fullscreenElement) void document.exitFullscreen()
+  else void document.documentElement.requestFullscreen()
+}
+window.addEventListener('blur', pause)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopRadio()
+    pause()
+  }
+  syncMusic()
+})
+window.addEventListener('keyup', e => keys.delete(e.code))
+window.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return
+  if (mode === 'title' && !el('theme').hidden && (e.code.startsWith('Arrow') || e.code === 'KeyM')) startAudio()
+  if (mode === 'title' && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
+    e.preventDefault()
+    const index = menu.findIndex(button => button.classList.contains('primary'))
+    menu[(index + (e.code === 'ArrowUp' ? -1 : 1) + menu.length) % menu.length].focus()
+    return
+  }
+  if (mode === 'flight' && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault()
+  if (e.repeat) return
+  if (e.code === 'KeyM') el('audio').click()
+  if (e.code === 'KeyF') el('fullscreen').click()
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (mode === 'paused') act('resume')
+    else if (mode === 'flight') pause()
+    else if (mode === 'hangar' && run === 'campaign' && e.code === 'Escape') act('route')
+    else if (e.code === 'Escape') act('title')
+    return
+  }
+  if (mode === 'route' && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) {
+    e.preventDefault()
+    const missions = document.querySelectorAll<HTMLButtonElement>('.missions button[aria-pressed]:enabled')
+    missions[(selected + (e.code === 'ArrowDown' ? 1 : -1) + missions.length) % missions.length].click()
+    return
+  }
+  const slot = e.code.startsWith('Digit') ? slots[Number(e.code.slice(5)) - 1] : undefined
+  if ((mode === 'flight' || mode === 'hangar') && (e.code === 'KeyQ' || e.code === 'KeyE')) {
+    return cycleWeapon(e.code === 'KeyQ' ? -1 : 1)
+  }
+  if (mode === 'flight') {
+    if (e.code === 'KeyC') activateSurge()
+    if (e.code === 'KeyH') horizonPressed = true
+    if (slot) switchWeapon(slot)
+    keys.add(e.code)
+    if (e.code === 'KeyX' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') bombPresses++
+  } else if (mode === 'hangar' && slot && pilot.owned.includes(slot)) {
+    equip(slot)
+    hangar()
+  } else if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+    if (mode === 'title') menu.find(button => button.classList.contains('primary'))?.click()
+    else el('actions').querySelector('button')?.click()
+  }
+})
+
+const field = el('field')
+field.oncontextmenu = e => {
+  e.preventDefault()
+  cycleWeapon(1)
+}
+for (const surface of [field, el('pad')]) {
+  surface.onpointerdown = e => {
+    if (pointer || mode !== 'flight' || e.button !== 0) return
+    surface.setPointerCapture(e.pointerId)
+    pointer = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, ...game.player }
+    if (e.pointerType === 'mouse' && surface === field) movePointer(e)
+  }
+  surface.onpointermove = movePointer
+  surface.onlostpointercapture = e => {
+    if (pointer?.id === e.pointerId) pointer = undefined
+  }
+}
+function movePointer(e: PointerEvent) {
+  if (!pointer || e.pointerId !== pointer.id) return
+  const area = field.getBoundingClientRect()
+  const scaleX = 480 / (area.width * (1 - 2 * rail / screenWidth))
+  const scaleY = 640 / area.height
+  if (e.pointerType === 'mouse' && e.currentTarget === field) {
+    pointer.x = (e.clientX - area.left - area.width * rail / screenWidth) * scaleX
+    pointer.y = (e.clientY - area.top) * scaleY
+  } else {
+    pointer.x = Phaser.Math.Clamp(pointer.x + (e.clientX - pointer.lastX) * scaleX * 1.4, 26, 454)
+    pointer.y = Phaser.Math.Clamp(pointer.y + (e.clientY - pointer.lastY) * scaleY * 1.4, 42, 598)
+    pointer.lastX = e.clientX
+    pointer.lastY = e.clientY
+  }
+}
+const down = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
+function controls() {
+  let dx = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft')
+  let dy = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp')
+  if (pointer) {
+    dx = (pointer.x - game.player.x) * horizontal / 3
+    dy = (pointer.y - game.player.y) * vertical / 3
+  }
+  const length = Math.max(1, Math.hypot(dx, dy))
+  return { dx: dx / length, dy: dy / length, fire: !!pointer || keys.has('Space') || keys.has('KeyZ'), bomb: bombPresses > 0, horizon: horizonPressed }
+}
+
+const pixelRatio = Math.min(3, Math.max(2, Math.ceil(
+  Math.min(innerWidth / screenWidth, innerHeight / screenHeight) * window.devicePixelRatio
+)))
+const renderWidth = screenWidth * pixelRatio, renderHeight = screenHeight * pixelRatio
+
+class Mission extends Phaser.Scene {
+  create() {
+    const texture = this.textures.createCanvas('flight', renderWidth, renderHeight)!
+    context = texture.context
+    this.add.image(0, 0, 'flight').setOrigin(0)
+  }
+
+  update(_now: number, delta: number) {
+    if (mode !== 'flight') return
+    const dt = Math.min(delta / 1000, .1)
+    if (game.status !== 'playing') {
+      finish += dt
+      view.draw(game, dt, 0)
+      if (finish >= view.resultDelay) result()
+      return
+    }
+    remaining += dt
+    const tick = 1 / 120
+    let steer = 0
+    while (remaining >= tick && game.status === 'playing') {
+      const input = controls()
+      game.step(tick, input)
+      steer = input.dx
+      if (bombPresses) bombPresses--
+      horizonPressed = false
+      if (game.bombs !== pilot.bombs) {
+        pilot.bombs = game.bombs
+        save()
+        showSupplies()
+      }
+      remaining -= tick
+      for (const event of game.events) {
+        if (event.kind === 'horizon' || event.kind === 'collapse') showSupplies()
+        if (event.kind === 'boss') setMusic('boss')
+        if (event.kind === 'explode' && event.target === 'boss') setMusic('off')
+        view.event(event)
+      }
+    }
+    if (surgeButton.dataset.state === 'active') showSurge()
+    if (game.loadout === 'eclipse') showWeaponState()
+    if (!game.hp) view.burst(game.player.x, game.player.y, 74, .75)
+    view.draw(game, dt, steer)
+  }
+}
+
+new Phaser.Game({
+  type: Phaser.CANVAS, width: renderWidth, height: renderHeight, parent: field,
+  scene: Mission, pixelArt: false, banner: false,
+  input: { mouse: false, touch: false, keyboard: false },
+  audio: { noAudio: true },
+})

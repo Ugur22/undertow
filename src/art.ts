@@ -1,0 +1,913 @@
+import type { Stage } from './campaign'
+import type { Loadout } from './combat'
+export type Sprite = 'jet' | 'scout' | 'wing' | 'heavy' | 'heli' | 'interceptor' | 'skimmer' | 'hunter' | 'lancer' | 'turret' | 'boss' | 'slug' | 'spread' | 'rocket' | 'salvo' | 'orb' | 'repair' | 'bomb' | 'warhead' | 'life'
+
+const ink = 0x081322, shadow = 0x142137, navy = 0x22334b, steel = 0x405570
+const slate = 0x66839c, blue = 0x97b5c9, silver = 0xc3dce4, pearl = 0xe9f7f4, white = 0xffffff
+const maroon = 0x551d32, rust = 0x962733, red = 0xdd3933, fire = 0xff673a, orange = 0xff963a, gold = 0xffd065, lemon = 0xfff6af
+const deep = 0x114078, azure = 0x167ed0, cyan = 0x21dcff, ice = 0xb5ffff
+const cache = new Map<string, HTMLCanvasElement>()
+export const spriteScale = 3
+
+// Bake a bevel into the metal once. Painted panel boundaries act as height changes.
+function lightAirframe(pixels: Uint32Array, width: number) {
+  const relief = Float32Array.from(pixels, c => {
+    if (!c || c === ink) return 0
+    if (c === red || c === rust || c === fire) return .68
+    return .18 + ((c >> 16) + (c >> 8 & 255) + (c & 255)) / 930
+  })
+  const height = (i: number) => relief[i] || 0
+  pixels.forEach((c, i) => {
+    if (!c || c === ink || c === lemon || c === gold || c === cyan || c === ice) return
+    const x = i % width
+    const y = Math.floor(i / width)
+    const dx = height(i + 1) - height(i - 1) + .42 * (height(i + 2) - height(i - 2))
+    const dy = height(i + width) - height(i - width)
+    const slope = dx * .7 + dy * .48
+    const facing = 1 - x / width
+    const specular = Math.max(0, 1 - 2.8 * Math.abs(slope - .57))
+    const gloss = Math.max(0, Math.cos(x * .51 + y * .16)) ** 6
+    const light = .74 + facing * .26 + slope * .36
+    const shine = 82 * specular + 24 * gloss
+    const metal = c === steel || c === slate || c === navy ? 1.21 : 1
+    const channel = (base: number, tint: number) =>
+      Math.round(Math.min(255, base * light * metal + shine * tint))
+    pixels[i] = channel(c >> 16, 1) << 16 | channel(c >> 8 & 255, .94) << 8 | channel(c & 255, .85)
+  })
+}
+
+// Integer scanlines keep even the shallowest wing edges crisp when enlarged.
+function paint(id: string, width: number, height: number, draw: (p: Pen) => void, mirror = true, outline = true) {
+  const saved = cache.get(id)
+  if (saved) return saved
+  const w = width * spriteScale, h = height * spriteScale
+  const pixels = new Uint32Array(w * h)
+  const dot = (color: number, x: number, y: number) => {
+    if (x >= 0 && x < w && y >= 0 && y < h) pixels[x + y * w] = color
+  }
+  function box(color: number, x: number, y: number, width: number, height: number) {
+    for (let j = y; j < y + height; j++)
+      for (let i = x; i < x + width; i++) dot(color, i, j)
+  }
+  function line(color: number, x: number, y: number, u: number, v: number) {
+    const n = Math.max(Math.abs(x - u), Math.abs(y - v), 1)
+    for (let i = 0; i <= n; i++) dot(color, x + Math.round((u - x) * i / n), y + Math.round((v - y) * i / n))
+  }
+  function poly(color: number, ...points: number[]) {
+    const xs: number[][] = Array.from({ length: h }, () => [])
+    for (let i = 0; i < points.length; i += 2) {
+      const j = (i + 2) % points.length
+      const x = points[i], y = points[i + 1], u = points[j], v = points[j + 1]
+      line(color, x, y, u, v)
+      for (let row = Math.min(y, v); row < Math.max(y, v); row++)
+        xs[row]?.push(x + (u - x) * (row - y) / (v - y))
+    }
+    xs.forEach((edges, row) => {
+      edges.sort((a, b) => a - b)
+      for (let i = 0; i < edges.length; i += 2)
+        for (let x = Math.ceil(edges[i]); x < edges[i + 1]; x++) dot(color, x, row)
+    })
+  }
+  const center = (coordinate: number) => coordinate * spriteScale + 1
+  draw({
+    box: (c, x, y, w, h) => box(c, x * spriteScale, y * spriteScale, w * spriteScale, h * spriteScale),
+    line: (c, x, y, u, v) => {
+      for (let i = 0; i < spriteScale; i++)
+        for (let j = 0; j < spriteScale; j++)
+          line(c, x * spriteScale + i, y * spriteScale + j, u * spriteScale + i, v * spriteScale + j)
+    },
+    poly: (c, ...points) => poly(c, ...points.map(center)),
+  })
+  if (mirror) {
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w / 2; x++) pixels[y * w + w - 1 - x] = pixels[y * w + x]
+  }
+  if (mirror && width >= 32) lightAirframe(pixels, w)
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')!
+  const image = ctx.createImageData(w, h)
+  pixels.forEach((value, i) => {
+    const neighbor = pixels[i - w] || pixels[i + w] || (i % w && pixels[i - 1]) || (i % w !== w - 1 && pixels[i + 1])
+      || pixels[i - w * 2] || pixels[i + w * 2] || (i % w >= 2 && pixels[i - 2]) || (i % w < w - 2 && pixels[i + 2])
+    const c = value || (outline && neighbor ? ink : 0)
+    if (!c) return
+    image.data.set([c >> 16, c >> 8 & 255, c & 255, 255], i * 4)
+  })
+  ctx.putImageData(image, 0, 0)
+  cache.set(id, canvas)
+  return canvas
+}
+
+interface Pen {
+  box(color: number, x: number, y: number, width: number, height: number): void
+  line(color: number, x: number, y: number, u: number, v: number): void
+  poly(color: number, ...points: number[]): void
+}
+
+function illustration(id: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+  const saved = cache.get(id)
+  if (saved) return saved
+  const image = document.createElement('canvas')
+  image.width = w * spriteScale
+  image.height = h * spriteScale
+  const ctx = image.getContext('2d')!
+  ctx.scale(spriteScale, spriteScale)
+  ctx.lineJoin = 'round'
+  draw(ctx)
+  cache.set(id, image)
+  return image
+}
+
+function palette(ctx: CanvasRenderingContext2D) {
+  function gradient(x: number, y: number, u: number, v: number, ...colors: string[]) {
+    const paint = ctx.createLinearGradient(x, y, u, v)
+    colors.forEach((c, i) => paint.addColorStop(i / (colors.length - 1), c))
+    return paint
+  }
+  function path(d: string, fill: string | CanvasGradient, stroke?: string, width = .5) {
+    const shape = new Path2D(d)
+    ctx.fillStyle = fill
+    ctx.fill(shape)
+    if (stroke) {
+      ctx.strokeStyle = stroke
+      ctx.lineWidth = width
+      ctx.stroke(shape)
+    }
+  }
+  return { gradient, path }
+}
+
+function jet(ctx: CanvasRenderingContext2D) {
+  const { gradient, path } = palette(ctx)
+  const black = '#090e1b', brass = '#b97126', gold = '#ffcb68'
+  const crimson = gradient(7, 25, 16, 40, '#fc5556', '#a6162b', '#4b0619', '#ec2e30')
+  const armor = gradient(12, 0, 22, 0, '#131626', '#71798a', '#252b42', '#121220', '#41485a')
+  const trim = gradient(0, 34, 20, 17, '#ff910e', '#fffab2', '#ac6828', '#ffe290')
+  for (const side of [1, -1]) {
+    ctx.save()
+    if (side < 0) { ctx.translate(52, 0); ctx.scale(-1, 1) }
+    path('M23 32L9 45 6 53 19 48 23 43Z', black, black, 1)
+    path('M21 35L10 45 7 51 18 45Z', crimson, brass)
+    path('M21 14L1 34 1 46 8 41 18 41 23 36Z', armor, black, 1.4)
+    path('M21 15L2 34 2 43 7 38 16 32Z', crimson, '#efb044', .55)
+    path('M21 15L2 33.5 2 35.5 19 19Z', trim)
+    path('M3 42L7 36 16 30 14 33 8 37Z', trim)
+    path('M3 38L11 29 5 34Z', '#ff796d')
+    path('M1 43V30L2 28 3 31V41Z', armor, black)
+    path('M1.3 36V30L2 28 2.4 35Z', '#fff0bd')
+    path('M9.6 26V17H11.4V26Z', '#d2e7fb', black, .65)
+    path('M8 28L10.5 22 13 27 12 35 9 37Z', armor, black)
+    path('M9 29H12V31H9Z', gold)
+    path('M14 30L18 13 23 19 23 45 21 51H15L13 43Z', armor, black, 1)
+    path('M14 28L18 14 21 20 18 18Z', trim)
+    path('M15 27L18 20 21 23 16 29Z', black, brass)
+    path('M15 43L16 32 19 28 21 42Z', gradient(15, 0, 21, 0, '#1b1b31', '#53586a', '#0a0a13'))
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = '#080c17'
+      ctx.fillRect(15, 35 + i * 1.6, 5, .85)
+    }
+    path('M14 43H22L21 51H15Z', armor, black)
+    path('M14.4 44H21.5V45H14.4Z', brass)
+    path('M15 48H21V51H15Z', '#00bbf1', '#101426')
+    path('M15.5 49.5H20.5V51H15.5Z', '#d9ffff')
+    path('M13 44L14 32 16 28 16 41 13 48Z', crimson, gold, .45)
+    if (side < 0) path('M22 16L1 34 1 45 8 40 14 41 19 49Z', '#17082229')
+    ctx.restore()
+  }
+  const body = gradient(19, 0, 33, 0, '#0f1122', '#707589', '#272942', '#4b4d60', '#11152a', '#080a11')
+  path('M26 1Q30 9 31 19L33 38 29 47 26 52 23 47 19 38 21 19Q22 9 26 1Z', body, black, 1)
+  path('M26 1L23 14 26 10 29 14Z', trim)
+  path('M26 10Q19 17 22 29L26 32 30 29Q33 17 26 10Z', black, gold, .7)
+  const glass = gradient(22, 16, 30, 25, '#14334b', '#38dcf4', '#015672', '#092941', '#021321')
+  path('M26 12Q21 17 22.8 27L26 29 29.2 27Q31 17 26 12Z', glass, '#0a485c')
+  path('M26 13Q23 19 23.5 24L24.6 18 27 17Z', '#dcffff')
+  path('M20.5 29L26 32 31.5 29 31.5 37 26 45 20.5 37Z', '#890e23', gold, .65)
+  path('M22 34C22 42 30 42 30 34C29 39 23 39 22 34Z', gold)
+  path('M26 31L26.7 33.1 29 33.1 27.1 34.4 27.8 36.6 26 35.3 24.2 36.6 24.9 34.4 23 33.1 25.3 33.1Z', '#fff6a4')
+  path('M26 44L27 47 26 51 25 47Z', gold)
+}
+
+const sheet = new Image()
+sheet.src = new URL('./stickers.png', import.meta.url).href
+
+// The supplied sprite sheet has an opaque chat background, including inside the arms.
+const frames = {
+  repair: [441, 44, 172, 132, 'M445 105 Q439 54 452 49 Q474 42 485 49 L493 63 Q491 102 501 104 L518 98 Q538 82 566 95 L559 71 Q556 54 579 54 L599 54 Q611 54 611 72 L609 119 Q605 144 577 150 L582 161 L543 162 Q525 184 483 165 L482 146 Q445 142 445 105Z'],
+  won: [239, 51, 160, 144, 'M240 194 L241 125 Q241 116 253 109 L249 86 Q249 79 269 80 L266 61 Q267 48 279 54 Q292 62 292 79 Q311 50 348 65 Q375 76 375 104 L372 132 L365 150 L396 145 L398 194Z'],
+  lost: [32, 30, 154, 176, 'M43 81 Q67 21 135 34 Q190 52 184 133 Q181 203 139 204 L57 203 Q26 195 34 125 L44 96Z'],
+} as const
+
+export function sticker(frame: keyof typeof frames) {
+  const [x, y, width, height, outline] = frames[frame]
+  return illustration(frame, width / spriteScale, height / spriteScale, ctx => {
+    const draw = () => {
+      ctx.setTransform(1, 0, 0, 1, -x, -y)
+      ctx.clip(new Path2D(outline))
+      ctx.drawImage(sheet, 0, 0)
+    }
+    if (sheet.naturalWidth) draw()
+    else sheet.addEventListener('load', draw, { once: true })
+  })
+}
+
+function scout({ box: b, line: l, poly: p }: Pen) {
+  p(navy, 15, 6, 2, 3, 1, 13, 12, 20, 15, 28)
+  p(slate, 14, 10, 2, 5, 1, 12, 13, 19)
+  p(red, 2, 3, 5, 6, 4, 14, 1, 12)
+  l(silver, 2, 12, 12, 18)
+  b(ink, 6, 3, 6, 17)
+  b(fire, 7, 2, 4, 3)
+  b(lemon, 8, 1, 2, 3)
+  p(steel, 6, 6, 10, 5, 12, 13, 8, 22, 6, 18)
+  b(blue, 7, 6, 3, 10)
+  for (const y of [8, 11, 14]) b(navy, 7, y, 4, 1)
+  b(ink, 7, 17, 3, 6)
+  b(silver, 8, 17, 1, 5)
+  p(ink, 15, 6, 10, 11, 11, 20, 15, 28)
+  p(slate, 15, 6, 11, 12, 12, 20, 15, 27)
+  p(red, 15, 8, 12, 13, 14, 22, 15, 24)
+  p(ink, 15, 12, 12, 15, 13, 19, 15, 21)
+  p(fire, 15, 14, 13, 16, 15, 19)
+  b(lemon, 14, 16, 2, 2)
+  l(silver, 13, 21, 15, 26)
+}
+
+function interceptor({ box: b, line: l, poly: p }: Pen) {
+  p(ink, 16, 2, 10, 4, 8, 14, 1, 21, 1, 31, 12, 26, 16, 38)
+  p(steel, 16, 6, 11, 10, 9, 15, 2, 22, 2, 29, 13, 24, 16, 36)
+  p(orange, 2, 22, 10, 14, 12, 22, 2, 28)
+  l(lemon, 2, 22, 9, 15)
+  p(rust, 3, 26, 9, 19, 10, 22)
+  b(ink, 8, 4, 5, 23)
+  b(fire, 9, 1, 3, 5)
+  b(lemon, 10, 2, 1, 4)
+  b(slate, 9, 7, 3, 15)
+  for (const y of [10, 13, 16]) b(navy, 9, y, 3, 1)
+  b(silver, 9, 23, 1, 5)
+  p(gold, 16, 6, 12, 13, 12, 24, 16, 35)
+  p(ink, 16, 11, 13, 16, 14, 24, 16, 27)
+  p(fire, 16, 15, 14, 18, 16, 24)
+  b(lemon, 15, 19, 2, 3)
+}
+
+function skimmer({ box: b, line: l, poly: p }: Pen) {
+  const jade = 0x16745d, mint = 0x63ffc7
+  p(ink, 21, 6, 11, 11, 3, 3, 1, 15, 6, 26, 16, 21, 21, 30)
+  p(jade, 21, 8, 11, 13, 4, 6, 3, 15, 7, 24, 17, 19, 21, 28)
+  p(mint, 4, 7, 5, 15, 10, 22, 6, 22, 3, 15)
+  l(silver, 7, 9, 12, 14)
+  b(ink, 8, 11, 5, 8)
+  for (const y of [12, 15]) b(mint, 9, y, 3, 1)
+  p(ink, 21, 3, 16, 3, 12, 14, 16, 24, 21, 28)
+  b(mint, 16, 1, 4, 4)
+  p(slate, 21, 7, 16, 6, 14, 13, 17, 21, 21, 26)
+  p(jade, 21, 9, 15, 13, 17, 21, 21, 24)
+  p(ink, 21, 11, 16, 15, 21, 21)
+  b(mint, 18, 15, 4, 3)
+  b(white, 20, 16, 2, 1)
+}
+
+function hunter({ box: b, line: l, poly: p }: Pen) {
+  const rose = 0xff478a, blush = 0xffacd8
+  p(ink, 23, 4, 10, 9, 2, 16, 2, 34, 8, 44, 13, 32, 19, 34, 23, 48)
+  p(navy, 23, 7, 10, 11, 3, 17, 3, 32, 8, 41, 12, 30, 20, 31, 23, 45)
+  p(rose, 3, 17, 10, 11, 17, 15, 8, 23, 3, 30)
+  l(blush, 4, 17, 10, 12)
+  b(ink, 6, 9, 7, 26)
+  b(steel, 7, 12, 5, 21)
+  b(rose, 7, 6, 5, 5)
+  b(blush, 8, 5, 3, 4)
+  b(silver, 7, 13, 1, 13)
+  for (let y = 16; y <= 24; y += 4) b(ink, 8, y, 4, 2)
+  b(rose, 8, 29, 3, 5)
+  b(white, 9, 30, 1, 3)
+  p(ink, 23, 3, 18, 2, 14, 16, 14, 27, 23, 42)
+  p(slate, 23, 7, 18, 8, 15, 16, 16, 27, 23, 39)
+  p(maroon, 23, 9, 16, 18, 17, 26, 23, 36)
+  l(rose, 17, 18, 23, 12)
+  p(rose, 23, 16, 18, 21, 23, 31)
+  p(blush, 23, 19, 20, 22, 23, 26)
+  b(white, 22, 21, 2, 2)
+}
+
+function wing({ box: b, line: l, poly: p }: Pen) {
+  const plum = 0x321557, violet = 0x7637da, lilac = 0xb583ff, flare = 0xff9aff
+  p(ink, 1, 1, 9, 10, 22, 17, 22, 34, 4, 20, 1, 13)
+  p(plum, 2, 4, 10, 12, 21, 17, 20, 30, 5, 19, 2, 13)
+  p(violet, 2, 3, 10, 12, 18, 16, 16, 23, 5, 17, 2, 12)
+  l(lilac, 2, 3, 8, 11)
+  p(ink, 4, 10, 9, 15, 15, 18, 14, 21, 6, 16)
+  l(flare, 5, 13, 9, 17)
+  l(lilac, 9, 17, 13, 19)
+  l(lilac, 4, 19, 18, 29)
+  p(navy, 12, 7, 17, 7, 19, 18, 14, 25, 12, 21)
+  b(violet, 13, 4, 4, 5)
+  b(flare, 14, 3, 2, 5)
+  b(ink, 12, 8, 6, 3)
+  b(slate, 12, 9, 5, 1)
+  l(lilac, 13, 12, 14, 21)
+  p(ink, 22, 8, 16, 14, 14, 20, 18, 29, 22, 34)
+  p(violet, 22, 10, 17, 15, 16, 21, 22, 32)
+  l(lilac, 17, 15, 22, 11)
+  p(ink, 22, 13, 17, 19, 22, 27)
+  p(plum, 22, 15, 18, 19, 22, 24)
+  p(flare, 22, 17, 19, 19, 22, 22)
+  b(white, 21, 18, 2, 2)
+  l(silver, 19, 27, 22, 32)
+}
+
+function heavy({ box: b, line: l, poly: p }: Pen) {
+  const bronze = 0x643912, ochre = 0xbd7413, yellow = 0xffc225
+  p(ink, 30, 6, 17, 9, 6, 9, 1, 14, 1, 34, 7, 40, 19, 40, 26, 48, 30, 48)
+  p(steel, 24, 11, 6, 11, 2, 15, 2, 33, 8, 38, 21, 38)
+  p(ochre, 10, 10, 6, 10, 2, 15, 2, 30, 10, 35)
+  p(yellow, 9, 11, 6, 11, 2, 15, 2, 25, 8, 28)
+  l(lemon, 2, 16, 6, 11)
+  for (const y of [17, 22, 27]) {
+    l(ink, 2, y, 7, y + 3)
+    l(ink, 2, y + 1, 7, y + 4)
+  }
+  for (const x of [10, 23]) {
+    const y = x === 10 ? 7 : 2
+    b(ink, x, y, 7, 37)
+    b(fire, x + 1, y, 5, 4)
+    b(gold, x + 2, y, 3, 2)
+    b(steel, x + 1, y + 5, 5, 8)
+    for (let i = 0; i < 3; i++) b(navy, x + 1, y + 6 + 2 * i, 5, 1)
+  }
+  b(ink, 9, 29, 9, 12)
+  b(steel, 11, 38, 4, 8)
+  b(ink, 11, 42, 4, 1)
+  b(blue, 11, 39, 1, 6)
+  b(gold, 11, 45, 4, 1)
+  p(navy, 8, 19, 12, 14, 17, 15, 19, 29, 16, 37, 9, 36)
+  p(ochre, 9, 19, 12, 14, 16, 15, 17, 31, 15, 35, 10, 34)
+  p(yellow, 9, 20, 12, 15, 14, 16, 13, 31, 10, 31)
+  l(gold, 9, 21, 12, 15)
+  b(ink, 10, 24, 6, 5)
+  b(cyan, 11, 25, 4, 2)
+  b(steel, 10, 31, 6, 2)
+  p(navy, 30, 8, 22, 8, 18, 16, 18, 33, 22, 45, 30, 45)
+  p(steel, 30, 9, 23, 9, 19, 16, 19, 32, 23, 43, 30, 43)
+  p(slate, 23, 10, 20, 17, 20, 28, 23, 26)
+  p(bronze, 30, 10, 24, 12, 21, 23, 24, 41, 30, 41)
+  p(yellow, 30, 11, 25, 13, 22, 22, 25, 38, 30, 38)
+  l(gold, 25, 13, 22, 23)
+  for (let y = 16; y < 22; y += 2) b(bronze, 27, y, 4, 1)
+  p(ink, 30, 23, 23, 26, 25, 34, 30, 37)
+  p(deep, 30, 25, 25, 27, 26, 32, 30, 35)
+  p(cyan, 30, 27, 25, 28, 30, 32)
+  b(ice, 28, 28, 3, 2)
+  b(ink, 24, 39, 7, 13)
+  b(steel, 25, 40, 6, 11)
+  b(blue, 26, 41, 1, 8)
+  for (const y of [42, 46]) b(navy, 25, y, 6, 2)
+  b(fire, 26, 50, 5, 2)
+  b(lemon, 28, 51, 3, 1)
+}
+
+function heli({ box: b, line: l, poly: p }: Pen) {
+  const graphite = 0x34363e, alloy = 0x898887, haze = 0x464772, yellow = 0xfabe24
+  b(ink, 19, 6, 4, 20)
+  b(alloy, 20, 7, 1, 16)
+  b(steel, 19, 16, 3, 5)
+  p(graphite, 12, 2, 20, 2, 23, 5, 26, 5, 26, 11, 16, 11, 12, 8)
+  b(alloy, 13, 3, 7, 6)
+  b(yellow, 12, 3, 2, 5)
+  b(ink, 18, 1, 2, 10)
+  b(orange, 18, 1, 1, 4)
+  b(steel, 23, 7, 4, 3)
+  l(silver, 24, 7, 26, 7)
+  b(ink, 4, 26, 19, 15)
+  p(graphite, 4, 25, 16, 25, 20, 30, 18, 40, 4, 40, 1, 37, 1, 29)
+  b(alloy, 4, 26, 11, 13)
+  b(ink, 2, 28, 12, 10)
+  for (const y of [28, 35]) {
+    for (const x of [3, 7, 11]) {
+      l(yellow, x, y + 2, x + 1, y)
+      l(gold, x + 1, y + 2, x + 2, y)
+    }
+  }
+  b(yellow, 1, 31, 2, 5)
+  b(slate, 5, 32, 7, 2)
+  b(red, 6, 32, 2, 1)
+  b(orange, 3, 39, 9, 2)
+  p(graphite, 26, 19, 20, 19, 15, 16, 15, 37, 18, 42, 18, 54, 22, 62, 26, 64)
+  p(alloy, 26, 22, 16, 19, 16, 32, 20, 38, 19, 53, 23, 61, 26, 62)
+  l(silver, 16, 18, 16, 32)
+  l(graphite, 17, 26, 22, 30)
+  p(ink, 26, 18, 23, 18, 21, 21, 21, 28, 26, 30)
+  b(steel, 22, 20, 5, 5)
+  b(ink, 24, 21, 3, 3)
+  b(rust, 25, 22, 2, 1)
+  b(graphite, 20, 36, 7, 6)
+  b(yellow, 18, 41, 2, 7)
+  p(silver, 26, 42, 22, 41, 20, 49, 21, 55, 24, 60, 26, 60)
+  p(ink, 26, 43, 23, 43, 20, 49, 21, 55, 24, 57, 26, 57)
+  b(haze, 23, 44, 3, 3)
+  p(haze, 25, 49, 22, 49, 22, 54, 25, 56)
+  l(blue, 22, 49, 25, 49)
+  l(pearl, 22, 50, 22, 53)
+  l(steel, 26, 49, 26, 56)
+  b(graphite, 25, 59, 2, 2)
+  p(ink, 26, 26, 22, 27, 19, 32, 21, 37, 26, 39)
+  p(steel, 26, 28, 23, 29, 21, 32, 23, 36, 26, 37)
+  b(rust, 24, 30, 3, 6)
+  b(fire, 25, 31, 2, 4)
+}
+
+function lancer({ box: b, line: l, poly: p }: Pen) {
+  const gunmetal = 0x343c47, titanium = 0x959b9e, oxblood = 0x73212a
+  b(ink, 14, 14, 22, 19)
+  b(steel, 18, 16, 14, 13)
+  for (const y of [17, 28]) {
+    b(titanium, 18, y, 13, 2)
+    b(ink, 22, y - 1, 2, 4)
+    b(orange, 25, y, 2, 1)
+  }
+  b(deep, 6, 2, 12, 7)
+  b(cyan, 7, 2, 10, 4)
+  b(ice, 9, 3, 6, 3)
+  p(ink, 5, 5, 18, 5, 22, 10, 22, 33, 18, 39, 5, 39, 1, 34, 1, 11)
+  b(gunmetal, 4, 6, 16, 30)
+  b(steel, 5, 7, 14, 4)
+  for (const x of [6, 10, 14]) {
+    b(ink, x, 7, 3, 4)
+    b(fire, x, 8, 2, 1)
+  }
+  p(titanium, 2, 14, 5, 12, 18, 12, 21, 15, 21, 31, 18, 35, 5, 35, 2, 32)
+  b(gunmetal, 16, 13, 5, 20)
+  b(silver, 5, 14, 2, 17)
+  for (const y of [15, 27]) {
+    b(oxblood, 2, y, 19, 6)
+    b(red, 4, y, 11, 4)
+    b(fire, 5, y, 3, 3)
+    l(titanium, 12, y + 4, 15, y + 1)
+    b(ink, 15, y + 1, 6, 2)
+  }
+  b(ink, 2, 22, 19, 4)
+  b(steel, 4, 22, 14, 2)
+  b(silver, 6, 22, 4, 1)
+  b(gold, 18, 23, 2, 1)
+  b(ink, 7, 36, 10, 9)
+  b(gunmetal, 8, 36, 8, 7)
+  b(titanium, 9, 37, 2, 5)
+  b(navy, 8, 40, 8, 1)
+  b(fire, 8, 43, 8, 3)
+  b(gold, 10, 44, 4, 3)
+  b(lemon, 11, 45, 2, 2)
+  p(ink, 35, 7, 30, 8, 26, 15, 26, 32, 29, 36, 30, 47, 35, 56)
+  p(gunmetal, 35, 9, 31, 10, 27, 17, 27, 30, 31, 35, 31, 46, 35, 54)
+  b(titanium, 28, 15, 2, 15)
+  b(ink, 31, 12, 5, 18)
+  for (let y = 13; y < 28; y += 3) b(steel, 32, y, 4, 1)
+  b(rust, 34, 15, 2, 10)
+  l(titanium, 30, 32, 33, 35)
+  p(ink, 35, 32, 31, 36, 32, 44, 35, 49)
+  p(0x616087, 35, 34, 32, 37, 33, 43, 35, 45)
+  l(pearl, 32, 37, 35, 35)
+  l(silver, 33, 38, 33, 42)
+  l(red, 31, 45, 34, 51)
+  b(slate, 35, 50, 1, 4)
+}
+
+function turret({ box: b, line: l, poly: p }: Pen) {
+  const moss = 0x414f24, olive = 0x899f36, sage = 0xd8ea89
+  p(navy, 19, 3, 9, 3, 1, 11, 1, 29, 9, 37, 19, 37)
+  p(olive, 19, 2, 9, 2, 1, 10, 1, 26, 9, 34, 19, 34)
+  p(moss, 19, 4, 10, 4, 3, 11, 3, 25, 10, 32, 19, 32)
+  l(sage, 2, 10, 9, 3)
+  for (const y of [10, 23]) {
+    b(ink, 1, y, 4, 5)
+    b(cyan, 1, y, 3, 4)
+  }
+  for (const x of [6, 10, 14]) l(ink, x, 16, x, 20)
+  p(shadow, 19, 5, 14, 5, 7, 12, 7, 24, 14, 31, 19, 31)
+  p(moss, 19, 7, 14, 7, 9, 12, 9, 23, 14, 28, 19, 28)
+  p(olive, 19, 8, 14, 8, 10, 13, 10, 21, 14, 25, 19, 25)
+  l(sage, 10, 13, 15, 8)
+  b(ink, 12, 14, 8, 8)
+  b(fire, 13, 15, 7, 5)
+  b(lemon, 16, 16, 4, 2)
+  b(ink, 13, 23, 6, 15)
+  b(steel, 14, 24, 4, 13)
+  b(blue, 14, 24, 1, 12)
+  b(navy, 14, 29, 4, 2)
+  b(fire, 14, 36, 4, 1)
+}
+
+const liveries = {
+  strait: [0x47617a, 0x15233c, 0xd31535, 0x800e2b],
+  valley: [0x404552, 0x211c29, 0xd98a2c, 0x8e4727],
+  reef: [0x4a6781, 0x122135, 0x13b9c9, 0x145581],
+  dunes: [0x63433c, 0x311c27, 0xe7be85, 0x9f4d2a],
+  city: [0x352651, 0x100c27, 0x9c5eff, 0x522092],
+}
+function boss({ box: b, line: l, poly: p }: Pen, terrain?: Stage['terrain']) {
+  const [graphite, carbon, crimson, claret] = terrain ? liveries[terrain] : [0x343243, 0x151420, 0xd31535, 0x800e2b]
+  p(ink, 94, 18, 59, 12, 7, 35, 1, 57, 1, 72, 19, 63, 49, 80, 74, 89, 94, 109)
+  p(graphite, 94, 18, 58, 14, 8, 36, 2, 58, 2, 69, 18, 60, 55, 80, 72, 82, 94, 107)
+  p(carbon, 54, 30, 6, 45, 2, 62, 18, 57, 54, 75)
+  p(maroon, 40, 25, 6, 38, 1, 56, 1, 68, 17, 52, 40, 49)
+  p(crimson, 40, 24, 7, 36, 2, 56, 17, 47, 40, 45)
+  l(orange, 7, 36, 39, 24)
+  l(fire, 2, 55, 7, 37)
+  p(claret, 35, 33, 12, 40, 5, 51, 17, 47, 35, 46)
+  p(orange, 11, 35, 15, 33, 10, 49, 6, 52)
+  for (const y of [41, 45, 49]) l(gold, 14, y, 21, y - 3)
+  b(ink, 1, 46, 4, 25)
+  b(slate, 2, 47, 2, 16)
+  b(fire, 2, 65, 2, 4)
+  for (const x of [17, 22]) {
+    b(ink, x, 51, 4, 22)
+    b(slate, x + 1, 55, 2, 16)
+    b(crimson, x + 1, 70, 2, 2)
+  }
+  for (const [x, y] of [[30, 13], [53, 3], [77, 1]]) {
+    b(ink, x - 2, y + 7, 17, 32)
+    b(ink, x, y, 13, 16)
+    b(claret, x + 1, y + 1, 11, 8)
+    b(fire, x + 2, y, 9, 5)
+    b(lemon, x + 4, y, 5, 5)
+    b(graphite, x - 1, y + 7, 15, 6)
+    for (let i = 0; i < 5; i++) b(slate, x + 3 * i, y + 7, 1, 5)
+    for (let i = 0; i < 4; i++) b(carbon, x, y + 14 + i * 3, 13, 2)
+  }
+  p(shadow, 90, 25, 59, 21, 44, 31, 42, 66, 56, 82, 87, 83)
+  p(graphite, 72, 23, 52, 24, 44, 35, 44, 65, 53, 74, 70, 74)
+  p(slate, 69, 22, 51, 24, 46, 32, 65, 29)
+  p(carbon, 66, 28, 49, 34, 48, 59, 54, 71, 68, 69)
+  for (let i = 0; i < 7; i++) {
+    l(ink, 49, 37 + i * 3, 63, 33 + i * 3)
+    l(i % 3 === 0 ? orange : graphite, 49, 38 + i * 3, 63, 34 + i * 3)
+  }
+  b(ink, 52, 61, 10, 20)
+  b(graphite, 53, 62, 8, 16)
+  b(slate, 53, 63, 2, 13)
+  b(shadow, 53, 69, 8, 3)
+  b(fire, 54, 75, 6, 2)
+  b(ink, 28, 58, 16, 25)
+  b(ink, 30, 79, 12, 13)
+  b(graphite, 31, 79, 10, 12)
+  b(blue, 32, 80, 2, 10)
+  b(carbon, 31, 85, 10, 2)
+  b(fire, 32, 89, 8, 2)
+  b(lemon, 34, 90, 4, 1)
+  p(ink, 22, 38, 29, 26, 42, 25, 48, 40, 48, 66, 43, 78, 27, 78, 22, 63)
+  p(graphite, 23, 39, 30, 27, 41, 26, 47, 40, 47, 65, 42, 76, 28, 76, 23, 62)
+  p(claret, 24, 39, 30, 27, 41, 26, 45, 41, 45, 62, 40, 72, 29, 72, 24, 61)
+  p(crimson, 24, 40, 31, 28, 37, 27, 39, 43, 37, 67, 29, 69, 24, 61)
+  l(fire, 24, 40, 31, 28)
+  l(orange, 31, 28, 39, 27)
+  b(maroon, 31, 32, 8, 11)
+  for (let i = 0; i < 3; i++) b(ink, 32, 33 + 3 * i, 6, 2)
+  p(ink, 26, 48, 30, 45, 40, 45, 43, 49, 43, 59, 39, 64, 30, 64, 26, 59)
+  b(graphite, 28, 49, 13, 10)
+  b(claret, 29, 50, 11, 8)
+  b(fire, 30, 51, 9, 6)
+  b(lemon, 32, 52, 5, 4)
+  for (const x of [28, 33, 38]) b(gold, x, 67, 3, 3)
+  for (const x of [27, 42]) {
+    b(blue, x, 44, 1, 2)
+    b(ink, x, 61, 1, 2)
+  }
+  p(ink, 94, 11, 76, 13, 64, 31, 61, 54, 64, 78, 78, 93, 85, 108, 94, 116)
+  p(graphite, 94, 13, 77, 14, 66, 32, 63, 54, 66, 77, 80, 91, 86, 106, 94, 114)
+  p(slate, 78, 15, 67, 32, 64, 55, 69, 50, 73, 30, 87, 14)
+  p(carbon, 94, 17, 80, 21, 72, 32, 66, 62, 70, 77, 86, 94, 94, 112)
+  p(claret, 94, 19, 79, 25, 74, 35, 70, 58, 74, 74, 86, 88, 94, 101)
+  p(crimson, 94, 20, 81, 25, 75, 36, 71, 55, 79, 69, 94, 83)
+  l(fire, 75, 36, 82, 25)
+  l(orange, 82, 25, 94, 21)
+  p(maroon, 94, 24, 82, 32, 80, 44, 94, 49)
+  for (let i = 0; i < 4; i++) {
+    l(ink, 84, 32 + i * 3, 94, 29 + i * 3)
+    l(claret, 84, 33 + i * 3, 94, 30 + i * 3)
+  }
+  p(ink, 94, 49, 77, 45, 68, 54, 71, 69, 84, 82, 94, 85)
+  p(graphite, 94, 51, 78, 47, 70, 55, 73, 67, 85, 80, 94, 82)
+  p(shadow, 94, 54, 78, 50, 72, 55, 75, 66, 86, 78, 94, 79)
+  p(maroon, 94, 57, 76, 54, 78, 65, 87, 74, 94, 76)
+  p(fire, 94, 59, 76, 55, 79, 63, 88, 70, 94, 71)
+  p(gold, 94, 61, 79, 57, 87, 66, 94, 68)
+  p(lemon, 94, 62, 84, 60, 89, 64, 94, 65)
+  l(white, 91, 62, 94, 62)
+  l(fire, 73, 76, 82, 85)
+  l(orange, 74, 75, 83, 84)
+  p(ink, 94, 88, 85, 85, 84, 99, 89, 114, 94, 116)
+  b(slate, 87, 89, 8, 12)
+  b(graphite, 89, 90, 6, 21)
+  b(carbon, 91, 91, 4, 22)
+  for (let i = 0; i < 3; i++) b(ink, 87, 93 + i * 4, 8, 2)
+  b(crimson, 89, 107, 6, 5)
+  b(gold, 90, 110, 5, 3)
+  b(white, 92, 111, 3, 2)
+}
+
+export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElement {
+  switch (name) {
+    case 'jet': return illustration(name, 52, 56, jet)
+    case 'scout': return paint(name, 32, 30, scout)
+    case 'interceptor': return paint(name, 34, 40, interceptor)
+    case 'skimmer': return paint(name, 44, 32, skimmer)
+    case 'hunter': return paint(name, 48, 50, hunter)
+    case 'wing': return paint(name, 46, 36, wing)
+    case 'heavy': return paint(name, 62, 54, heavy)
+    case 'heli': return paint(name, 54, 66, heli)
+    case 'lancer': return paint(name, 72, 58, lancer)
+    case 'turret': return paint(name, 40, 40, turret)
+    case 'boss': return paint(name + (terrain ?? ''), 190, 118, pen => boss(pen, terrain))
+    case 'slug': return illustration(name, 4, 6, ctx => {
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.ellipse(2, 3, 1.45, 3, 0, 0, Math.PI * 2)
+      ctx.fill()
+    })
+    case 'spread': return paint(name, 6, 14, ({ box: b }) => {
+      b(orange, 0, 3, 3, 6)
+      b(gold, 1, 1, 2, 10)
+      b(lemon, 2, 0, 1, 14)
+      b(white, 2, 2, 1, 6)
+    }, true, false)
+    case 'bomb': return paint(name, 30, 44, ({ box: b, poly: p, line: l }) => {
+      p(navy, 14, 21, 1, 35, 1, 42, 14, 38)
+      p(orange, 11, 26, 2, 35, 2, 40, 11, 36)
+      l(lemon, 2, 35, 7, 30)
+      b(steel, 9, 33, 6, 8)
+      b(ink, 10, 36, 5, 2)
+      b(gold, 12, 39, 3, 3)
+      p(steel, 14, 1, 9, 3, 6, 9, 6, 25, 10, 34, 14, 35)
+      p(blue, 14, 2, 10, 4, 8, 9, 8, 23, 12, 32, 14, 33)
+      b(pearl, 10, 7, 2, 18)
+      b(ink, 6, 11, 9, 14)
+      b(gold, 7, 12, 8, 2)
+      b(orange, 7, 22, 8, 2)
+      l(rust, 8, 13, 10, 12)
+      b(rust, 9, 16, 6, 4)
+      b(fire, 12, 15, 3, 6)
+      b(lemon, 13, 17, 2, 2)
+      l(navy, 9, 28, 14, 29)
+    })
+    case 'salvo': return paint(name, 8, 24, ({ box: b, poly: p }) => {
+      p(steel, 1, 17, 1, 13, 3, 10, 3, 17)
+      b(orange, 2, 16, 2, 5)
+      b(lemon, 3, 17, 1, 6)
+      b(silver, 2, 4, 2, 11)
+      b(white, 3, 5, 1, 9)
+      b(orange, 2, 3, 2, 4)
+      b(gold, 3, 1, 1, 4)
+      b(navy, 2, 10, 2, 2)
+    })
+    case 'rocket': return paint(name, 10, 28, ({ box: b, poly: p }) => {
+      b(azure, 3, 18, 2, 6)
+      b(cyan, 4, 20, 1, 8)
+      b(white, 4, 19, 1, 5)
+      p(steel, 1, 19, 1, 15, 4, 11, 4, 18)
+      b(pearl, 3, 5, 2, 12)
+      b(fire, 3, 4, 2, 4)
+      b(orange, 4, 1, 1, 4)
+      b(orange, 3, 13, 2, 2)
+    })
+    case 'orb': return illustration(name, 8, 8, ctx => {
+      const heat = ctx.createRadialGradient(3.5, 3.5, 1, 4, 4, 4)
+      heat.addColorStop(0, '#fffde3')
+      heat.addColorStop(.55, '#ffb621')
+      heat.addColorStop(1, '#ff4700')
+      ctx.fillStyle = heat
+      ctx.beginPath()
+      ctx.arc(4, 4, 4, 0, 2 * Math.PI)
+      ctx.fill()
+    })
+    case 'warhead': return illustration(name, 22, 22, ctx => {
+      ctx.translate(11, 11)
+      ctx.fillStyle = palette(ctx).gradient(0, -10, 0, 10, '#fff7b6', '#ffc332', '#ef6907')
+      ctx.strokeStyle = '#100d18'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.arc(0, 0, 10, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = '#121322'
+      ctx.beginPath()
+      ctx.arc(0, 0, 2.2, 0, Math.PI * 2)
+      ctx.fill()
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath()
+        ctx.arc(0, 0, 8.3, Math.PI / 3, Math.PI * 2 / 3)
+        ctx.arc(0, 0, 3.3, Math.PI * 2 / 3, Math.PI / 3, true)
+        ctx.fill()
+        ctx.rotate(Math.PI * 2 / 3)
+      }
+    })
+    case 'life': return paint(name, 24, 26, ({ poly: p, box: b, line: l }) => {
+      p(rust, 1, 5, 11, 1, 22, 5, 21, 17, 12, 24, 2, 17)
+      p(gold, 1, 5, 11, 1, 22, 5, 20, 15, 11, 22, 3, 15)
+      p(orange, 3, 5, 11, 3, 20, 6, 18, 15, 11, 20, 4, 14)
+      p(0x592417, 5, 6, 11, 4, 18, 6, 17, 14, 11, 19, 6, 14)
+      l(lemon, 2, 5, 11, 2)
+      l(white, 3, 6, 4, 12)
+      b(lemon, 8, 6, 8, 2)
+      b(gold, 8, 8, 2, 3)
+      b(gold, 8, 10, 8, 2)
+      b(gold, 14, 12, 2, 3)
+      b(lemon, 8, 14, 8, 2)
+    }, false)
+    case 'repair': return sticker(name)
+  }
+}
+
+export function weapon(name: Loadout | 'horizon'): HTMLCanvasElement {
+  return paint('weapon-' + name, 64, 64, ({ box: b, line: l, poly: p }) => {
+    function disc(y: number, radius: number, color: number) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        const half = Math.round(Math.sqrt(radius * radius - dy * dy))
+        b(color, 32 - half, y + dy, half, 1)
+      }
+    }
+    function bolt(x: number, y: number) {
+      b(ink, x, y, 4, 4)
+      b(slate, x + 1, y + 1, 2, 2)
+      b(pearl, x + 1, y + 1, 1, 1)
+    }
+    function tube(x: number, y: number, width: number, height: number) {
+      b(ink, x, y, width, height)
+      b(steel, x + 1, y + 1, width - 2, height - 2)
+      b(blue, x + 2, y + 1, Math.floor(width / 3), height - 2)
+      b(silver, x + 2, y + 1, 1, height - 2)
+      b(navy, x + width - 3, y + 1, 2, height - 2)
+    }
+
+    disc(38, 24, ink)
+    disc(36, 24, steel)
+    disc(35, 23, blue)
+    disc(36, 22, navy)
+    disc(37, 18, shadow)
+    p(steel, 4, 28, 8, 24, 15, 24, 15, 50, 7, 50, 4, 47)
+    b(blue, 5, 28, 3, 17)
+    for (const y of [27, 44]) bolt(8, y)
+    b(ink, 24, 51, 8, 9)
+    for (const x of [25, 28, 31]) b(slate, x, 52, 1, 6)
+
+    if (name === 'salvo' || name === 'rocket') {
+      const seeker = name === 'rocket'
+      const nose = seeker ? red : orange
+      function missile(x: number, y: number) {
+        p(steel, x, y + 27, x - 10, y + 40, x - 10, y + 44, x, y + 42,
+          x + 10, y + 44, x + 10, y + 40)
+        l(blue, x - 10, y + 40, x - 4, y + 33)
+        tube(x - 4, y + 37, 9, 10)
+        b(fire, x - 2, y + 46, 5, 2)
+        tube(x - 6, y + 10, 13, 31)
+        b(silver, x - 4, y + 12, 7, 25)
+        b(white, x - 3, y + 13, 2, 23)
+        p(rust, x, y, x + 5, y + 8, x + 5, y + 13, x - 5, y + 13, x - 5, y + 8)
+        p(nose, x, y, x + 3, y + 8, x + 3, y + 12, x - 5, y + 12, x - 5, y + 8)
+        l(lemon, x, y + 2, x - 3, y + 8)
+        b(ink, x - 5, y + 14, 11, 2)
+        b(nose, x - 5, y + 31, 11, 3)
+        b(steel, x - 5, y + 36, 11, 1)
+        if (seeker) {
+          b(ink, x - 3, y + 6, 7, 4)
+          b(gold, x - 2, y + 7, 5, 2)
+        }
+      }
+      missile(seeker ? 13 : 19, 3)
+      if (seeker) missile(31, 12)
+      else {
+        tube(28, 18, 8, 33)
+        for (let y = 22; y <= 46; y += 4) b(ink, 29, y, 3, 2)
+      }
+      return
+    }
+
+    if (name === 'horizon') {
+      disc(30, 25, ink)
+      disc(30, 23, 0x44328a)
+      disc(30, 21, 0x997afa)
+      disc(30, 20, 0x1b1240)
+      disc(30, 16, 0x7351dd)
+      disc(30, 14, ice)
+      disc(30, 12, 0x09051c)
+      p(0x7041dd, 0, 31, 8, 24, 19, 22, 16, 25, 4, 30, 14, 34, 31, 35, 31, 43, 9, 38)
+      p(cyan, 0, 30, 9, 34, 31, 36, 31, 40, 10, 36)
+      l(white, 9, 34, 31, 37)
+      l(ice, 2, 29, 13, 25)
+      b(ice, 10, 13, 2, 2)
+      b(white, 20, 9, 1, 1)
+      return
+    }
+
+    if (name === 'broadside') {
+      p(steel, 19, 10, 25, 4, 31, 4, 31, 53, 25, 53, 19, 46)
+      b(silver, 22, 10, 10, 3)
+      for (const y of [16, 44]) {
+        b(ink, 21, y, 11, 5)
+        b(orange, 23, y + 1, 9, 2)
+      }
+      disc(32, 16, ink)
+      disc(32, 14, slate)
+      disc(32, 12, maroon)
+      disc(32, 10, fire)
+      disc(32, 7, gold)
+      disc(32, 4, white)
+      p(orange, 0, 38, 9, 28, 8, 24, 26, 30, 25, 35, 13, 32, 14, 36)
+      p(lemon, 0, 38, 12, 31, 10, 27, 30, 32, 11, 30, 12, 34)
+      l(white, 15, 29, 31, 32)
+      return
+    }
+
+    if (name === 'eclipse') {
+      p(rust, 31, 56, 14, 53, 5, 39, 3, 21, 14, 4, 10, 22, 16, 36, 31, 41)
+      p(gold, 31, 52, 16, 49, 7, 37, 4, 21, 14, 4, 9, 23, 16, 36, 31, 40)
+      l(lemon, 4, 21, 14, 4)
+      l(lemon, 7, 37, 16, 49)
+      bolt(13, 39)
+      disc(26, 17, ink)
+      disc(26, 15, gold)
+      disc(26, 13, rust)
+      disc(24, 13, 0x160d2c)
+      disc(24, 8, 0x172b52)
+      disc(24, 5, azure)
+      disc(24, 3, ice)
+      l(white, 31, 16, 31, 32)
+      l(white, 24, 24, 31, 24)
+      b(orange, 22, 46, 10, 2)
+      return
+    }
+
+    if (name === 'tracker') {
+      const violet = 0x9248e8
+      tube(25, 2, 14, 23)
+      b(blue, 24, 4, 8, 5)
+      b(violet, 26, 6, 6, 2)
+      for (let y = 14; y < 28; y += 4) l(slate, 21, y + 5, 28, y)
+      p(steel, 9, 32, 18, 22, 31, 22, 31, 55, 17, 55, 9, 48)
+      l(silver, 10, 32, 18, 23)
+      b(ink, 10, 34, 6, 12)
+      b(violet, 11, 35, 3, 9)
+      b(0xf2bcff, 12, 36, 1, 6)
+      bolt(15, 48)
+      disc(37, 15, shadow)
+      disc(37, 13, silver)
+      disc(38, 12, steel)
+      disc(37, 10, ink)
+      disc(37, 9, 0x501682)
+      disc(36, 7, violet)
+      disc(36, 4, 0xf1aaff)
+      disc(35, 2, white)
+      b(white, 26, 32, 2, 2)
+      return
+    }
+
+    if (name === 'spread') {
+      for (const [x, y, tilt] of [[2, 14, 12], [13, 7, 7], [24, 3, 1]]) {
+        for (const [offset, color] of [ink, steel, silver, blue, slate, navy, ink].entries()) {
+          l(color, x + offset, y, x + offset + tilt, 40)
+        }
+        b(ink, x, y, 7, 7)
+        b(orange, x + 1, y + 1, 5, 3)
+        b(lemon, x + 2, y + 1, 3, 1)
+        b(slate, x + 1, y + 5, 5, 1)
+      }
+      p(steel, 6, 30, 18, 26, 31, 25, 31, 50, 15, 50, 6, 43)
+      l(silver, 7, 30, 28, 26)
+      for (const x of [9, 15, 21, 27]) {
+        b(ink, x, 32, 5, 11)
+        b(orange, x + 1, 33, 3, 7)
+        b(gold, x + 1, 33, 1, 5)
+      }
+      bolt(16, 45)
+      return
+    }
+
+    const laser = name === 'laser'
+    const accent = laser ? 0x289bff : gold
+    tube(12, 2, 13, 39)
+    b(ink, 11, 3, 15, 7)
+    b(blue, 12, 4, 13, 2)
+    b(accent, 13, 7, 11, 2)
+    if (laser) {
+      b(deep, 14, 10, 9, 24)
+      b(azure, 15, 10, 7, 22)
+      b(cyan, 16, 10, 5, 21)
+      b(ice, 18, 10, 2, 21)
+      for (let y = 12; y <= 28; y += 6) {
+        b(steel, 9, y, 6, 4)
+        b(blue, 9, y, 6, 1)
+        b(steel, 23, y, 5, 4)
+      }
+    } else {
+      for (let y = 13; y < 29; y += 4) b(ink, 15, y, 7, 2)
+      tube(10, 28, 17, 17)
+      b(ink, 10, 31, 17, 3)
+      b(gold, 12, 32, 13, 1)
+    }
+    p(steel, 12, 41, 18, 36, 31, 36, 31, 54, 18, 54, 12, 48)
+    b(blue, 18, 37, 14, 2)
+    bolt(15, 43)
+    b(ink, 22, 41, 10, 10)
+    for (const y of [42, 45, 48]) b(accent, 24, y, 8, 2)
+  })
+}

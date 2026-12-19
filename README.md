@@ -1,1 +1,65 @@
-# undertow
+# Undertow
+
+![Undertow title screen with a fighter jet over Istanbul at sunset](screenshots/title.jpg)
+
+*He took his tea. Then he took the jet.*
+
+Someone stole the flight codes from a tea tin. Now there's a second jet on radar using your call sign.
+
+**Undertow** is a vertical shoot ’em up for the browser, built with TypeScript and Phaser 3. Chase the impostor from Istanbul to Dubai, dodge guided missiles, and decide when to spend your one black hole.
+
+## Play locally
+
+Use Node.js 22.18+ and npm. From the project root, run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL Vite prints in the terminal. Choose **Campaign** to start over the Bosphorus or **Arcade** to chase a high score at Breakwater. Each mode saves its own credits and equipment in your browser.
+
+## Screenshots
+
+| Lower Düden Falls · Antalya | Event Horizon · Dubai |
+| --- | --- |
+| ![Firing twin lasers past the waterfall and a çay pickup](screenshots/antalya.jpg) | ![A black hole pulling enemy jets into orbit over Dubai](screenshots/event-horizon.jpg) |
+| **Kestrel · Cappadocia** | **Erdoğan’s shop** |
+| ![Kestrel arrives above the rock formations and balloons of Cappadocia](screenshots/kestrel.jpg) | ![The shop showing eight weapons, nuke stock and the Event Horizon unlock](screenshots/shop.jpg) |
+
+## Campaign
+
+Fly through **Istanbul, Cappadocia, Antalya, Wadi Rum and Dubai**. Each boss changes tactics at half health. In Istanbul, watch Gatekeeper’s nose. When it glows red, move.
+
+- **Try a new weapon.** Borrow Broadside in Cappadocia, Eclipse in Antalya or the tracking laser in Wadi Rum. You can also sell purchased campaign guns for a full refund.
+- **Stock up on nukes.** Carry up to five. Fire two within one second for a Hyper Blast. Unused nukes carry over between flights.
+- **Unlock Event Horizon.** Once per flight, pull enemies and incoming shots into a black hole. Bosses resist the pull but take damage when it collapses.
+- **Grab the çay.** Pepe restores up to 25 hull points or adds armor at full health. Portraits give credits and a gold S gives you an extra life.
+
+## Controls
+
+With a mouse or touchscreen, hold and drag to steer and fire. Tap the equipped weapon to cycle through your loadout. Use the on-screen buttons for special abilities.
+
+| Action | Input |
+| --- | --- |
+| Move | WASD or arrow keys |
+| Fire | Space or Z |
+| Cycle weapons | Q / E or right-click |
+| Select weapon | 1–8 |
+| Launch a nuke | X or Shift |
+| Event Horizon | H |
+| Laser Surge | C |
+| Pause | Esc or P |
+| Toggle sound | M |
+| Toggle fullscreen | F |
+
+Laser Surge fires both lasers for ten seconds, once per flight. In Campaign, own both the double laser and tracking laser to unlock it.
+
+## Build and test
+
+| Command | What it does |
+| --- | --- |
+| `npm run build` | Type-check and build the game into `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `node --test combat.test.mjs` | Test combat, purchases, saves and campaign progression |
+| `CAMPAIGN_BALANCE=1 node --test combat.test.mjs` | Also simulate 120 flights per mission at three reaction speeds |

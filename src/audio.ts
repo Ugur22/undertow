@@ -1,0 +1,433 @@
+import { railCharge, railDuration, type Combat } from './combat'
+
+type Sound = Combat['events'][number]['kind'] | 'select' | 'won' | 'launch' | 'breakup'
+let context: AudioContext
+let master: GainNode
+let noise: AudioBuffer
+let blast: AudioBuffer
+let muted = false
+let transmission: SpeechSynthesisUtterance | undefined
+const volume = .46
+const lastPlayed = new Map<Sound, number>()
+const spacing: Partial<Record<Sound, number>> = { hit: .042, shoot: .045, capture: .06, broadside: .045, charge: .05, rail: .05 }
+
+export function enableAudio() {
+  if (!window.AudioContext) return
+  if (!context) {
+    window.speechSynthesis?.getVoices()
+    context = new AudioContext()
+    master = context.createGain()
+    master.gain.value = muted ? 0 : volume
+    // Keep headroom when a bomb detonates several targets in one frame.
+    const limiter = context.createWaveShaper()
+    limiter.curve = Float32Array.from({ length: 2049 }, (_, i) => .9 * Math.tanh((i - 1024) / 920))
+    master.connect(limiter).connect(context.destination)
+    noise = context.createBuffer(1, context.sampleRate * 3, context.sampleRate)
+    const data = noise.getChannelData(0)
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    blast = makeBlast(data)
+  }
+  if (context.state === 'suspended') void context.resume()
+}
+
+export function toggleMute() {
+  muted = !muted
+  if (muted) stopRadio()
+  if (master) master.gain.setTargetAtTime(muted ? 0 : volume, context.currentTime, .01)
+  return muted
+}
+
+export function stopRadio() {
+  if (!transmission) return
+  transmission = undefined
+  window.speechSynthesis.cancel()
+}
+
+export function shopRadio(line: string) {
+  stopRadio()
+  if (muted || document.hidden) return
+  if (context) {
+    play('bandpass', 2400, 1100, .13, .22, { hold: .04 })
+    play('sine', 970, 1240, .09, .12, { delay: .04 })
+  }
+  const synth = window.speechSynthesis
+  const voices = synth?.getVoices().filter(v => v.localService && /^en\b/i.test(v.lang))
+  if (!voices?.length) return
+  const message = new SpeechSynthesisUtterance(line)
+  message.voice = voices.find(v => /Daniel|David|Alex|James/i.test(v.name)) ?? voices[0]
+  message.lang = message.voice.lang
+  message.volume = .75
+  message.onend = message.onerror = () => {
+    if (transmission === message) transmission = undefined
+  }
+  transmission = message
+  synth.speak(message)
+}
+
+type Envelope = { delay?: number; attack?: number; hold?: number; q?: number; at?: number; bus?: GainNode }
+
+function play(type: 'sine' | 'triangle' | 'bandpass' | 'lowpass', from: number, to: number,
+  duration: number, level: number, { delay = 0, attack = .002, hold = 0, q = .7, at = context.currentTime, bus = master }: Envelope = {}) {
+  const start = at + delay
+  const end = start + duration
+  const gain = context.createGain()
+  gain.connect(bus)
+  gain.gain.setValueAtTime(0, start)
+  gain.gain.linearRampToValueAtTime(level, start + attack)
+  gain.gain.setValueAtTime(level, start + attack + hold)
+  gain.gain.exponentialRampToValueAtTime(level * .002, end)
+
+  if (type === 'bandpass' || type === 'lowpass') {
+    const source = context.createBufferSource()
+    source.buffer = noise
+    const filter = context.createBiquadFilter()
+    filter.type = type
+    filter.Q.value = q
+    source.connect(filter).connect(gain)
+    filter.frequency.setValueAtTime(from, start)
+    filter.frequency.exponentialRampToValueAtTime(to, end)
+    source.start(start, Math.random() * (noise.duration - duration), duration)
+  } else {
+    const source = context.createOscillator()
+    source.type = type
+    source.connect(gain)
+    source.frequency.setValueAtTime(from, start)
+    source.frequency.exponentialRampToValueAtTime(to, start + duration * .36)
+    source.start(start)
+    source.stop(end)
+  }
+}
+
+type Music = 'off' | 'title' | 'flight' | 'boss'
+let score: { mode: Music; bus: GainNode; timer: number } | undefined
+
+// The low pedal stays in place under a shifting minor second.
+const flight = [
+  [35, 42, 47, 50, 54], [35, 42, 48, 50, 55], [31, 43, 47, 50, 54], [30, 42, 46, 49, 55],
+  [35, 42, 47, 50, 57], [35, 43, 48, 52, 55], [28, 40, 47, 50, 55], [30, 42, 46, 49, 55],
+]
+const battle = [
+  [35, 42, 47, 50, 54], [36, 43, 48, 52, 55], [35, 42, 47, 50, 53], [30, 42, 46, 49, 55],
+]
+const hz = (note: number) => 440 * 2 ** ((note - 69) / 12)
+
+// A low D pedal under slow, close-spaced strings and a descending horn response.
+const titleChords = [
+  [38, 45, 50, 53], [38, 46, 51, 55], [34, 41, 50, 53], [33, 40, 49, 52],
+  [38, 45, 50, 53], [31, 43, 46, 50], [39, 46, 51, 55], [38, 45, 50, 57],
+]
+
+function ensemble(pitch: number, at: number, duration: number, bus: GainNode, horn = false) {
+  const filter = context.createBiquadFilter()
+  filter.type = 'lowpass'
+  filter.Q.value = .55
+  filter.frequency.setValueAtTime(pitch * 1.6, at)
+  filter.frequency.exponentialRampToValueAtTime(pitch * (horn ? 6 : 3.8), at + duration * .37)
+  filter.frequency.exponentialRampToValueAtTime(pitch * 1.5, at + duration)
+  const envelope = context.createGain()
+  filter.connect(envelope).connect(bus)
+  const peak = horn ? .085 : .036
+  envelope.gain.setValueAtTime(0, at)
+  envelope.gain.linearRampToValueAtTime(peak, at + (horn ? .19 : .82))
+  envelope.gain.linearRampToValueAtTime(peak * .72, at + duration * .73)
+  envelope.gain.linearRampToValueAtTime(0, at + duration)
+  for (const detune of [-7, 0, 6]) {
+    const voice = context.createOscillator()
+    voice.type = detune ? 'sawtooth' : 'triangle'
+    voice.frequency.value = pitch
+    voice.detune.setValueAtTime(detune - (horn ? 14 : 3), at)
+    voice.detune.linearRampToValueAtTime(detune, at + .24)
+    voice.connect(filter)
+    voice.start(at)
+    voice.stop(at + duration)
+  }
+}
+
+function titleStep(index: number, at: number, tick: number, bus: GainNode) {
+  const step = index % 16
+  const bar = Math.floor(index / 16) % titleChords.length
+  const chord = titleChords[bar]
+  const timing = { at, bus }
+  if (step === 0) {
+    for (const note of chord) ensemble(hz(note), at, tick * 20, bus)
+    const sub = hz(chord[0] - 12)
+    play('sine', sub, sub, tick * 19, .115, { ...timing, attack: .28, hold: tick * 13 })
+  }
+  if (step === 2 || step === 10) {
+    const call = [[45, 0], [46, 45], [43, 0], [40, 0], [50, 51], [55, 50], [51, 45], [38, 0]][bar]
+    const note = call[step === 2 ? 0 : 1]
+    if (note) ensemble(hz(note), at, tick * (step === 2 && !call[1] ? 13 : 7), bus, true)
+  }
+  if (step === 0 || step === 8 || (step === 14 && bar % 2 === 1)) {
+    const force = step === 0 ? 1 : step === 8 ? .72 : .45
+    play('sine', 89, 46, 1.1, .32 * force, timing)
+    play('triangle', 133, 71, .72, .17 * force, timing)
+    play('lowpass', 1330, 135, .37, .44 * force, timing)
+    play('lowpass', 255, 68, 2.4, .45 * force, { ...timing, delay: .09, attack: .15 })
+  }
+}
+
+function hall(bus: GainNode) {
+  const tail = context.createConvolver()
+  const impulse = context.createBuffer(2, context.sampleRate * 2.6, context.sampleRate)
+  for (let channel = 0; channel < 2; channel++) {
+    const data = impulse.getChannelData(channel)
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 4
+  }
+  tail.buffer = impulse
+  const wet = context.createGain()
+  wet.gain.value = .23
+  bus.connect(tail).connect(wet).connect(master)
+}
+
+function musicStep(index: number, at: number, tick: number, bus: GainNode, boss: boolean) {
+  const step = index % 16
+  const bar = Math.floor(index / 16)
+  const chords = boss ? battle : flight
+  const chord = chords[bar % chords.length]
+  const timing = { at, bus }
+  if (step === 0) {
+    const root = hz(chord[0])
+    play('sine', root, root, tick * 20, .09, { ...timing, attack: tick, hold: tick * 13 })
+    for (const note of chord.slice(1)) {
+      const pitch = hz(note)
+      const swell = { ...timing, attack: tick * 3, hold: tick * 10 }
+      play('triangle', pitch, pitch * 1.004, tick * 25, .048, swell)
+      play('sine', pitch * .993, pitch * .995, tick * 26, .028, swell)
+    }
+  }
+  if ((boss ? [0, 2, 3, 6, 8, 10, 11, 14] : [0, 3, 6, 10, 14]).includes(step)) {
+    const bass = hz(chord[0] + (step === 3 || step === 11 ? 12 : 0))
+    play('triangle', bass, bass, tick * 4, .18, { ...timing, attack: .009, hold: tick * .8 })
+    play('triangle', bass * 2, bass * 2, tick * 2, .075, { ...timing, attack: .01 })
+  }
+  const pulse = boss ? [1, 3, 5, 6, 9, 11, 13, 15] : [2, 6, 11]
+  const accent = pulse.indexOf(step)
+  if (accent >= 0) {
+    const voice = [3, 2, 4, 1, 2, 3, 1, 4][(accent + bar) % 8]
+    const pitch = hz(chord[voice] + (boss ? 12 : 0))
+    play('triangle', pitch, pitch, tick * 4, .055, { ...timing, attack: .024 })
+    play('sine', pitch, pitch, tick * 5, .033, { ...timing, delay: tick * 3, attack: .032 })
+  }
+  if (step === 0 || step === 8 || (boss && (step === 6 || step === 14)))
+    play('sine', 133, 47, .24, .17, timing)
+  if (step === 12 || (boss && step === 4))
+    play('bandpass', 1400, 380, .31, .12, timing)
+  if (step % 4 === 2 || (boss && step % 4 === 3))
+    play('bandpass', 5300, 2900, .085, step % 2 ? .022 : .036, timing)
+}
+
+export function setMusic(mode: Music): void {
+  if (!context || score?.mode === mode) return
+  const now = context.currentTime
+  if (score) {
+    window.clearInterval(score.timer)
+    score.bus.gain.setTargetAtTime(0, now, .035)
+    score = undefined
+  }
+  if (mode === 'off') return
+  const bus = context.createGain()
+  bus.connect(master)
+  if (mode === 'title') hall(bus)
+  bus.gain.value = 0
+  bus.gain.setTargetAtTime(1, now, .12)
+  const boss = mode === 'boss'
+  const tick = 60 / (mode === 'title' ? 64 : boss ? 126 : 96) / 4
+  let next = now + .02
+  let index = 0
+  function schedule() {
+    const time = context.currentTime
+    // Drop missed notes after background throttling to avoid a burst on return.
+    if (next < time) next = time + .02
+    while (next < time + .18) {
+      if (mode === 'title') titleStep(index++, next, tick, bus)
+      else musicStep(index++, next, tick, bus, boss)
+      next += tick
+    }
+  }
+  schedule()
+  score = { mode, bus, timer: window.setInterval(schedule, 50) }
+}
+
+// Bake a broadband crack, turbulent exhaust and diffuse low reflections once.
+function makeBlast(random: Float32Array) {
+  const rate = context.sampleRate
+  const buffer = context.createBuffer(1, Math.floor(rate * 1.8), rate)
+  const samples = buffer.getChannelData(0)
+  let low = 0, mid = 0, drift = 0, rumble = 0
+  const echo = Math.floor(rate * .117)
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate
+    low += (random[i] - low) * (720 / rate)
+    mid += (random[i] - mid) * (5400 / rate)
+    drift += (low - drift) * (165 / rate)
+    const crack = mid * Math.exp(-t * 44)
+    const roll = (low - drift) * 9 + (mid - low) * 1.7 * Math.exp(-t * 4)
+    const flame = Math.tanh(roll * (1.7 + .45 * Math.sin(t * 61) + .36 * Math.sin(t * 39)))
+    const reflection = i >= echo ? samples[i - echo] * .29 : 0
+    rumble += (flame - rumble) * (11500 / rate)
+    samples[i] = crack * 1.3 + rumble * .81 * Math.exp(-t * 3.65) + reflection
+  }
+  return buffer
+}
+
+function detonate(scale: number, level: number, delay: number, pan: number) {
+  const source = context.createBufferSource()
+  source.buffer = blast
+  source.playbackRate.value = scale
+  const gain = context.createGain()
+  gain.gain.value = level
+  const stereo = context.createStereoPanner()
+  stereo.pan.value = pan
+  source.connect(gain).connect(stereo).connect(master)
+  source.start(context.currentTime + delay)
+}
+
+export function sound(kind: Sound, pan = 0, heavy = false) {
+  if (!context || muted) return
+  const now = context.currentTime
+  const elapsed = now - (lastPlayed.get(kind) ?? -Infinity)
+  if (elapsed < (spacing[kind] ?? 0)) return
+  lastPlayed.set(kind, now)
+  const pitch = .89 + Math.random() * .22
+  switch (kind) {
+    case 'shoot': {
+      const power = elapsed > .2 ? .88 : .49 + Math.random() * .12
+      play('lowpass', 5600 * pitch, 620, .061, .5 * power)
+      play('sine', 174 * pitch, 67 * pitch, .133, .32 * power)
+      play('bandpass', 810 * pitch, 220, .155, .65 * power, { delay: .004 })
+      play('bandpass', 2450 * pitch, 1100, .046, .22 * power, { delay: .046 * pitch, q: 3 })
+      break
+    }
+    case 'hit':
+      play('bandpass', 3100 * pitch, 1050, .052, .26)
+      play('lowpass', 1800 * pitch, 350, .068, .18)
+      break
+    case 'charge':
+      play('bandpass', 480, 3400, railCharge, .2, { attack: .23, q: 7 })
+      play('sine', 260, 730, railCharge, .07, { attack: .18, hold: .06 })
+      break
+    case 'rail':
+      play('triangle', 390, 85, railDuration, .25, { hold: .16 })
+      play('bandpass', 4200, 620, railDuration, .5, { hold: .18 })
+      break
+    case 'lance':
+      play('bandpass', 2400, 490, .65, .45, { hold: .36 })
+      play('triangle', 175, 108, .6, .17, { hold: .37 })
+      break
+    case 'capture':
+      play('sine', 380, 920, .22, .17, { attack: .02 })
+      play('bandpass', 750, 4400, .15, .12)
+      break
+    case 'horizon':
+      play('lowpass', 2400, 105, .52, .66)
+      play('sine', 118, 47, 3.15, .41, { attack: .32, hold: 2.21 })
+      play('bandpass', 135, 3400, 2.84, .39, { attack: 2.5, delay: .26, q: 2 })
+      play('triangle', 82, 274, 1.05, .14, { attack: .9, delay: 2.05 })
+      break
+    case 'collapse':
+      detonate(.55, .81, 0, pan)
+      play('lowpass', 3600, 110, .82, .63)
+      play('sine', 155, 32, 1.24, .59)
+      play('bandpass', 1600, 240, .54, .38, { delay: .04 })
+      break
+    case 'broadside':
+      play('bandpass', 6900 * pitch, 1300, .083, .75, { q: 1.4 })
+      play('triangle', 1650 * pitch, 145, .105, .21)
+      play('bandpass', 4200, 850, .095, .34, { delay: .026 })
+      break
+    case 'eclipse':
+      play('lowpass', 2400, 100, .56, .64, { attack: .013 })
+      play('sine', 130, 41, .67, .42)
+      for (const [i, pitch] of [740, 990, 1480].entries()) {
+        play('triangle', pitch, pitch / 4, .44, .09, { delay: i * .035, attack: .016 })
+      }
+      break
+    case 'laser':
+    case 'tracker': {
+      const frequency = kind === 'laser' ? 840 : 1240
+      play('sine', frequency, 156, .24, .24)
+      play('triangle', frequency * 1.5, 270, .19, .13)
+      play('bandpass', 4800, 630, .25, .26, { q: 4 })
+      break
+    }
+    case 'rocket':
+      play('lowpass', 1600, 360, .19, .87)
+      play('bandpass', 390, 3500, .52, .69, { attack: .071, hold: .085 })
+      play('bandpass', 1700, 155, .72, .6, { delay: .1, attack: .08 })
+      break
+    case 'release':
+      play('lowpass', 750, 180, .21, .5)
+      break
+    case 'link':
+      play('triangle', 310, 940, .22, .17)
+      play('sine', 490, 1380, .24, .12, { delay: .055 })
+      break
+    case 'ignite':
+      play('bandpass', 160, 2800, .61, .57, { attack: .51 })
+      play('triangle', 75, 235, .62, .18, { attack: .52 })
+      break
+    case 'hyper':
+      detonate(1.18, .92, 0, pan)
+      play('sine', 145, 44, .34, .6)
+      detonate(.53, 1.4, .2, pan)
+      detonate(.72, .62, .32, -.78)
+      detonate(.65, .63, .41, .78)
+      detonate(.36, .55, .66, 0)
+      play('sine', 72, 26, 2.2, .65, { delay: .2, hold: .25 })
+      break
+    case 'bomb':
+      detonate(.62, 1.27, 0, pan)
+      detonate(.82, .71, .18, -.35)
+      detonate(.48, .67, .36, .35)
+      play('sine', 90, 32, 1.8, .65, { hold: .12 })
+      break
+    case 'explode': {
+      const power = elapsed < .09 ? .47 : 1
+      detonate(pitch * (heavy ? .74 : 1), power, 0, pan)
+      detonate(pitch * .85, power * .46, .08 + Math.random() * .09, pan)
+      if (heavy) detonate(.65, .67, .32, pan)
+      break
+    }
+    case 'hurt':
+      play('lowpass', 2300, 270, .28, .59)
+      play('bandpass', 690, 170, .42, .62, { delay: .035 })
+      break
+    case 'breakup':
+      detonate(.61, .85, 0, pan)
+      detonate(.82, .49, .14, -.6)
+      detonate(.53, .58, .26, .6)
+      play('sine', 103, 30, 1.28, .53, { hold: .08 })
+      break
+    case 'boss':
+      play('lowpass', 240, 2600, 1.8, .68, { attack: .65, hold: .16 })
+      for (const delay of [0, .55]) {
+        for (const note of [110, 164]) play('triangle', note, note * .88, .66, .32, { delay, attack: .07, hold: .14 })
+      }
+      break
+    case 'launch':
+      play('lowpass', 190, 4500, 1.42, 1.1, { attack: .41, hold: .15 })
+      play('triangle', 48, 186, 1.26, .34, { attack: .22, hold: .12 })
+      break
+    case 'select':
+      play('sine', 587, 587, .15, .21, { attack: .006 })
+      play('sine', 880, 880, .18, .1, { delay: .032 })
+      break
+    case 'credit':
+      play('sine', 988, 988, .17, .18)
+      play('sine', 1480, 1480, .35, .15, { delay: .07 })
+      break
+    case 'life':
+    case 'revive':
+      for (const [i, note] of [392, 494, 587, 784].entries()) {
+        play('triangle', note, note, .52, .23, { delay: i * .085, attack: .012 })
+      }
+      break
+    case 'won':
+    case 'armor':
+    case 'repair': {
+      const notes = kind === 'won' ? [294, 440, 587, 740, 880, 1175] : [440, 587, 880]
+      notes.forEach((note, i) => play('sine', note, note, .58, .26, { delay: i * .094, attack: .011 }))
+    }
+  }
+}

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070e1c">
+  <title>Undertow • Campaign</title>
+</head>
+<body data-mode="title">
+  <main>
+    <div id="field" aria-label="Flight area"></div>
+    <nav>
+      <button id="pause" aria-label="Pause" title="Pause (Esc)" hidden>Ⅱ</button>
+      <button id="audio" aria-label="Play theme" title="Play theme">
+        <span class="speaker"></span>
+        <span id="theme">Play theme</span>
+      </button>
+      <button id="fullscreen" aria-label="Toggle fullscreen" title="Fullscreen (F)"><span class="corners"></span></button>
+    </nav>
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+      <defs>
+        <clipPath id="silhouette" clipPathUnits="objectBoundingBox">
+          <path transform="scale(.00140056 .0009542)" d="M0 647 Q80 596 235 551 L235 543 Q181 475 167 423 L138 313 Q132 295 142 288 Q118 173 198 82 Q264 18 372 30 Q438 35 463 69 Q516 90 531 163 L548 260 Q575 252 554 316 L545 392 Q539 415 523 410 L510 481 Q550 481 555 498 Q562 538 611 564 L714 602 V1048 H0Z"/>
+        </clipPath>
+        <filter id="film" color-interpolation-filters="sRGB">
+          <feColorMatrix type="saturate" values=".16"/>
+          <feComponentTransfer>
+            <feFuncR type="table" tableValues="0 .034 .12 .30 .59 .95 1"/>
+            <feFuncG type="table" tableValues=".02 .07 .17 .29 .47 .71 .95"/>
+            <feFuncB type="table" tableValues=".05 .11 .22 .32 .42 .53 .77"/>
+          </feComponentTransfer>
+        </filter>
+      </defs>
+    </svg>
+    <section id="title">
+      <div class="poster" aria-hidden="true">
+        <img class="portrait" src="./src/erdogan.jpg" alt="">
+      </div>
+      <div class="billing">
+        <p class="star">Recep Tayyip Erdoğan</p>
+        <h1>Undertow</h1>
+        <p class="tagline">He took his tea. Then he took the jet.</p>
+      </div>
+      <div class="menu" role="group" aria-label="Main menu">
+        <button class="primary" id="campaign" data-action="campaign">Campaign</button>
+        <button data-action="arcade">Arcade</button>
+        <button data-action="record">Pilot record</button>
+        <button data-action="help">Controls</button>
+      </div>
+    </section>
+    <div id="controls">
+      <span><kbd>↑ ↓</kbd> Navigate</span>
+      <span><kbd>Enter</kbd> Select</span>
+    </div>
+    <div id="pad"><span>Hold to fire · Drag to steer</span></div>
+    <div id="armament" hidden>
+      <button id="switch" title="Next weapon (Q / E or right-click)">
+        <span id="weapon-icon"></span>
+        <span class="weapon-label"><small id="weapon-state">Equipped</small><span id="weapon-name"></span></span>
+        <kbd id="weapon-slot"></kbd>
+      </button>
+      <button id="surge" title="Double Laser + Tracking Laser • 10 seconds • Once per flight (C)">
+        <kbd>C</kbd> Laser surge <span id="surge-time"></span>
+      </button>
+      <button id="horizon" title="Event Horizon · Once per flight (H)" aria-label="Event Horizon">
+        <kbd>H</kbd><span>Event Horizon</span><b id="horizon-state"></b>
+      </button>
+      <button id="bomb" title="Launch a nuke (X / Shift) · Double tap for hyper blast">
+        <kbd>X</kbd> Nuke <b id="bomb-count"></b>
+      </button>
+      <div id="weapon-notice" role="status"></div>
+    </div>
+    <section id="dialog" hidden>
+      <div class="panel">
+        <header><span id="eyebrow"></span><strong id="bank"></strong></header>
+        <h2 id="heading"></h2>
+        <div id="terminal" role="group" aria-label="Hangar computer" hidden>
+          <button data-action="route">Flight plan</button>
+          <button data-action="shop">Erdoğan’s shop</button>
+        </div>
+        <div id="content"></div>
+        <div id="actions"></div>
+      </div>
+    </section>
+  </main>
+  <template id="shop-radio">
+    <section class="vendor" aria-label="Shop radio">
+      <div class="monitor"><img src="./src/erdogan.jpg" alt="Recep Tayyip Erdoğan"></div>
+      <div class="transmission">
+        <div class="station">
+          <b>Erdoğan</b>
+          <button type="button" title="Talk to Erdoğan · Synthesized voice">
+            <span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Talk
+          </button>
+        </div>
+        <div role="status" aria-atomic="true">
+          <span class="dialogue"></span>
+          <small></small>
+        </div>
+      </div>
+    </section>
+  </template>
+  <template id="chart">
+    <svg viewBox="0 0 510 285" role="img" aria-label="Campaign route from Istanbul to Dubai">
+      <defs>
+        <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+          <path d="M30 0H0V30" stroke="#9ce3ff" stroke-opacity=".14" fill="none"/>
+          <path d="M0 3V0H3" stroke="#9ce3ff" stroke-opacity=".4" fill="none"/>
+        </pattern>
+      </defs>
+      <rect width="510" height="285" fill="#081826"/>
+      <g fill="#18384b" stroke="#497184" stroke-linejoin="round">
+        <path d="M-1 -1H54L46 13 51 24 72 43 56 48 46 56 29 49 18 53 24 67 15 69 25 86 13 82 7 100 -1 93Z"/>
+        <path d="M117 -1L134 13 143 8 138 -1 M251 -1L249 14 266 33 263 47 231 55 206 52 192 44 179 48 152 39 143 29 119 28 93 37 74 42 79 48 65 47 48 58 47 68 55 70 49 81 60 88 53 94 71 98 82 105 93 100 102 106 103 96 114 99 128 110 139 110 159 99 168 104 178 98 176 115 182 124 180 140 169 169 157 185 142 184 131 180 116 182 110 189 82 186 63 179 44 181 28 175 10 174 -1 169V286H216L193 249 175 222 157 201 171 228 184 208 184 237 202 262 216 286H510V253L489 237 473 218 462 224 447 241 423 237 407 242 398 233 395 219 389 222 390 233 379 224 370 207 356 197 360 189 376 190 388 204 404 209 418 222 448 227 460 219 469 215 475 226 510 231V-1H418L410 19 416 35 405 52 416 74 409 95 388 92 369 82 368 67 355 46 357 25 343 14 349 -1Z"/>
+        <path d="M132 123L143 118 159 115 147 124 144 129 135 128Z M25 123L62 127 54 130 27 128Z"/>
+      </g>
+      <rect width="510" height="285" fill="url(#grid)"/>
+      <g fill="#79abc0" font-size="9" letter-spacing="2">
+        <text x="169" y="21">BLACK SEA</text><text x="20" y="155">MEDITERRANEAN</text>
+        <text x="276" y="245">ARABIA</text><text x="291" y="77">N</text>
+        <path d="M294 44L301 66 294 61 287 66Z"/>
+      </g>
+      <g id="course"></g>
+    </svg>
+  </template>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
