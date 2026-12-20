@@ -27,11 +27,11 @@ Open the local URL Vite prints in the terminal. Choose **Campaign** to start ove
 | --- | --- |
 | ![Firing twin lasers past the waterfall and a çay pickup](screenshots/antalya.jpg) | ![A black hole pulling enemy jets into orbit over Dubai](screenshots/event-horizon.jpg) |
 | **Kestrel · Cappadocia** | **Karahan’s shop** |
-| ![Kestrel arrives above the rock formations and balloons of Cappadocia](screenshots/kestrel.jpg) | ![The shop showing eight weapons, nuke stock and the Event Horizon unlock](screenshots/shop.jpg) |
+| ![Kestrel arrives above the rock formations and balloons of Cappadocia](screenshots/kestrel.jpg) | ![Karahan’s shop showing the Turkish radio monitor, eight weapons, nuke stock and the Event Horizon unlock](screenshots/shop.jpg) |
 
 ## Campaign
 
-Fly through **Istanbul, Cappadocia, Antalya, Wadi Rum and Dubai**. Each boss changes tactics at half health. In Istanbul, watch Gatekeeper’s nose. When it glows red, move.
+Fly through **Istanbul, Cappadocia, Antalya, Wadi Rum and Dubai** with spoken Turkish radio briefings, debriefs and hangar banter from Karahan. Each boss changes tactics at half health and enters overdrive at quarter health. In Istanbul, watch Gatekeeper’s nose. When it glows red, move.
 
 - **Try a new weapon.** Borrow Broadside in Cappadocia, Eclipse in Antalya or the tracking laser in Wadi Rum. You can also sell purchased campaign guns for a full refund.
 - **Stock up on nukes.** Carry up to five. Fire two within one second for a Hyper Blast. Unused nukes carry over between flights.
