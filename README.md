@@ -26,7 +26,7 @@ Open the local URL Vite prints in the terminal. Choose **Campaign** to start ove
 | Lower Düden Falls · Antalya | Event Horizon · Dubai |
 | --- | --- |
 | ![Firing twin lasers past the waterfall and a çay pickup](screenshots/antalya.jpg) | ![A black hole pulling enemy jets into orbit over Dubai](screenshots/event-horizon.jpg) |
-| **Kestrel · Cappadocia** | **Erdoğan’s shop** |
+| **Kestrel · Cappadocia** | **Karahan’s shop** |
 | ![Kestrel arrives above the rock formations and balloons of Cappadocia](screenshots/kestrel.jpg) | ![The shop showing eight weapons, nuke stock and the Event Horizon unlock](screenshots/shop.jpg) |
 
 ## Campaign

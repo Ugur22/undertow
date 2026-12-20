@@ -334,7 +334,7 @@ function supplyRack() {
 
 function hangar(receipt?: string, reply?: Line) {
   const campaign = run === 'campaign'
-  if (campaign) panel('hangar', 'Erdoğan’s shop', 'Hangar computer', [['route', 'Flight plan'], ['launch', 'Launch · ' + stages[selected].place]])
+  if (campaign) panel('hangar', 'Karahan’s shop', 'Hangar computer', [['route', 'Flight plan'], ['launch', 'Launch · ' + stages[selected].place]])
   else panel('hangar', 'Choose weapon', 'Arcade · Breakwater', [['launch', 'Launch mission'], ['title', 'Main menu']])
   el('content').append(shopMonitor(receipt, reply), supplyRack())
   for (const [index, name] of slots.entries()) {
@@ -443,7 +443,7 @@ function result() {
   const complete = bonus && pilot.cleared === stages.length
   const heading = complete ? 'Campaign complete' : won ? 'Mission clear' : game.status === 'lost' ? 'Jet down' : 'Returned to base'
   const actions: [string, string][] = game.stage
-    ? [['campaign', bonus && !complete ? 'Next mission' : 'Flight plan'], ['shop', 'Erdoğan’s shop'], ['launch', 'Replay']]
+    ? [['campaign', bonus && !complete ? 'Next mission' : 'Flight plan'], ['shop', 'Karahan’s shop'], ['launch', 'Replay']]
     : [['hangar', 'Hangar'], ['launch', 'Fly again'], ['title', 'Main menu']]
   panel('result', heading, missionLabel(), actions)
   if (won || game.status === 'lost') el('heading').append(sticker(won ? 'won' : 'lost'))
