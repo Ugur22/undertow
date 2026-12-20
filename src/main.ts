@@ -206,10 +206,30 @@ function route(announce = true) {
   const chart = document.createElement('div')
   chart.className = 'chart'
   chart.append((el('chart') as HTMLTemplateElement).content.cloneNode(true))
-  const points = [[72, 43], [166, 77], [103, 99], [184, 203], [448, 240]]
+  const points = [
+    [109, 45, 13, -10, 'start'],
+    [173, 80, 14, 5, 'start'],
+    [128, 104, -13, 14, 'end'],
+    [180, 201, 13, -5, 'start'],
+    [400, 256, 13, 12, 'start'],
+  ] as const
   const course = chart.querySelector('#course')!
-  course.innerHTML = `<polyline points="${points.join(' ')}" fill="none" stroke="#a2c6d6" stroke-dasharray="4 4" stroke-width="1.5"/>
-    <polyline points="${points.slice(0, pilot.cleared + 1).join(' ')}" fill="none" stroke="#74e6e9" stroke-width="2"/>`
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x1, y1] = points[i]
+    const [x2, y2] = points[i + 1]
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const len = Math.hypot(dx, dy)
+    const trim = 9.5
+    const cleared = i < pilot.cleared
+    const inbound = cleared && selected === i + 1
+    const stroke = inbound ? '#ff944e' : cleared ? '#74e6e9' : '#7ba4b8'
+    const mx = ((x1 + x2) / 2).toFixed(1)
+    const my = ((y1 + y2) / 2).toFixed(1)
+    const angle = (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1)
+    course.insertAdjacentHTML('beforeend', `<line x1="${(x1 + dx / len * trim).toFixed(1)}" y1="${(y1 + dy / len * trim).toFixed(1)}" x2="${(x2 - dx / len * trim).toFixed(1)}" y2="${(y2 - dy / len * trim).toFixed(1)}" stroke="${stroke}" stroke-width="${inbound ? 2.3 : cleared ? 2 : 1.5}"${cleared ? '' : ' stroke-dasharray="4 3.5"'}/>
+      <path transform="translate(${mx} ${my}) rotate(${angle})" d="M5 0L-4-3.8-2 0-4 3.8Z" fill="${stroke}" stroke="#061523" stroke-width="1" paint-order="stroke"/>`)
+  }
   stages.forEach(({ place, region }, i) => {
     const button = document.createElement('button')
     const locked = i > pilot.cleared
@@ -217,19 +237,22 @@ function route(announce = true) {
     button.disabled = locked
     button.setAttribute('aria-pressed', String(active))
     button.innerHTML = `<b>0${i + 1}</b><span>${place}<small>${region}</small></span><em>${locked ? 'Locked' : i < pilot.cleared ? 'Clear' : 'Next'}</em>`
-    button.onclick = () => {
+    const pick = () => {
       selected = i
       sound('select')
       route()
       el('actions').querySelector('button')?.focus({ preventScroll: true })
     }
+    button.onclick = pick
     list.append(button)
-    const [x, y] = points[i]
-    const color = active ? '#ff944e' : locked ? '#9eb6c4' : '#82e9fc'
-    course.insertAdjacentHTML('beforeend', `<g transform="translate(${x} ${y})" fill="${color}">
-      ${active ? '<circle r="14" fill="none" stroke="#ff944e" stroke-width="2"/>' : ''}
-      <circle r="6" stroke="#061525" stroke-width="3"/>
-      <text x="${i === 4 ? -12 : 12}" y="${i === 2 || i === 4 ? 19 : -10}" text-anchor="${i === 4 ? 'end' : 'start'}">${place}</text></g>`)
+    const [x, y, lx, ly, anchor] = points[i]
+    const color = active ? '#ff944e' : locked ? '#8eaab9' : '#82e9fc'
+    course.insertAdjacentHTML('beforeend', `<g class="waypoint${locked ? '' : ' unlocked'}" transform="translate(${x} ${y})" fill="${color}">
+      ${active ? '<circle r="13.5" fill="#ff944e1c" stroke="#ff944e" stroke-width="1.8"/>' : ''}
+      <circle r="8.2" fill="${active ? '#241816' : '#071928'}" stroke="${color}" stroke-width="${active ? 2 : 1.7}"/>
+      <text class="num" y="3.5" text-anchor="middle">${i + 1}</text>
+      <text class="place" x="${lx}" y="${ly}" text-anchor="${anchor}">${place}</text></g>`)
+    if (!locked) (course.lastElementChild as SVGGElement).onclick = pick
   })
   const brief = document.createElement('div')
   brief.className = 'brief'

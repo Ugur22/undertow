@@ -475,8 +475,10 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
 .missions .trial { color: #ffba78; border-color: #966542; background: #251f20 }
 .missions .trial small { margin: 3px 0 0; color: #edccad }
 .chart { display: flex; flex-direction: column; border: 1px solid #345266; min-width: 0 }
-.chart svg { display: block; width: 100%; margin: auto; background: #081826 }
-#course text { font-size: 13px; letter-spacing: .04em; stroke: #081826; stroke-width: 3px; paint-order: stroke }
+.chart svg { display: block; width: 100%; margin: auto; background: #061523 }
+#course .unlocked { cursor: pointer }
+#course .num { font-size: 10px; letter-spacing: 0 }
+#course .place { font: 800 14.5px var(--heading); letter-spacing: .05em; stroke: #061523; stroke-width: 3.5px; paint-order: stroke }
 .brief { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; font-size: 12px; border-top: 1px solid #345266; background: #0e2336 }
 .brief b { color: var(--ice) }
 .brief strong { margin-left: auto }
