@@ -83,15 +83,40 @@
       </div>
     </section>
   </main>
+  <template id="radio-control">
+    <button class="listen" type="button" title="Synthesized Turkish voice · Seyfullah Kartal">
+      <span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="radio-action">Play</span>
+    </button>
+  </template>
+  <template id="debrief">
+    <section class="vendor debrief" aria-label="Mission debrief">
+      <div class="monitor" aria-hidden="true">
+        <svg viewBox="0 0 120 76" fill="currentColor">
+          <circle cx="60" cy="38" r="25" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M60 18 65 32 80 32 68 41 73 56 60 47 47 56 52 41 40 32 55 32Z"/>
+          <path id="wing" d="M2 25H33L31 31H8ZM11 34H30V40H17ZM20 43H30L32 49H26Z"/>
+          <use href="#wing" transform="translate(120 0) scale(-1 1)"/>
+        </svg>
+      </div>
+      <div class="transmission">
+        <div class="station">
+          <b>HQ · Command</b>
+        </div>
+        <div role="status" aria-atomic="true">
+          <span class="dialogue" lang="tr"></span>
+          <small></small>
+        </div>
+      </div>
+    </section>
+  </template>
   <template id="shop-radio">
     <section class="vendor" aria-label="Shop radio">
       <div class="monitor"><img src="./src/erdogan.jpg" alt="Recep Tayyip Erdoğan"></div>
       <div class="transmission">
         <div class="station">
           <b>Erdoğan</b>
-          <button type="button" title="Talk to Erdoğan · Synthesized voice">
-            <span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Talk
-          </button>
+          <button type="button" class="talk" title="Next shop message">Talk</button>
         </div>
         <div role="status" aria-atomic="true">
           <span class="dialogue" lang="tr"></span>

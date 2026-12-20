@@ -1,7 +1,9 @@
+/// <reference types="vite/client" />
 import Phaser from 'phaser'
+import { briefings, defeats, radio, tips, victories, type Line } from './radio'
 import './style.css'
 import { sprite, sticker, weapon } from './art'
-import { sound, enableAudio, toggleMute, setMusic, shopRadio, stopRadio } from './audio'
+import { sound, enableAudio, toggleMute, setMusic, stopRadio } from './audio'
 import { campaignPortraitReward, Combat, horizontal, vertical, portraitReward, surgeDuration, type Loadout } from './combat'
 import { FlightView, screenWidth, screenHeight, rail } from './render'
 import { bombCapacity, buySupply, supplies, equipment, slots, stages, storageKeys, price, readPilot, outfit, requiredMission, missionLoan, sell, settle, type Run } from './campaign'
@@ -43,7 +45,7 @@ function syncMusic() {
 }
 
 function changeMode(next: Mode) {
-  if (mode === 'hangar') stopRadio()
+  stopRadio()
   mode = next
   syncMusic()
   document.body.dataset.mode = mode
@@ -190,13 +192,13 @@ function cycleWeapon(direction: number) {
     if (name !== loan && !pilot.owned.includes(name)) continue
     if (mode === 'hangar') {
       equip(name)
-      return hangar()
+      return hangar(undefined, name)
     }
     return switchWeapon(name)
   }
 }
 
-function route() {
+function route(announce = true) {
   const stage = stages[selected]
   panel('route', 'Flight plan', 'Hangar computer', [['launch', 'Launch · ' + stage.place], ['title', 'Main menu']])
   const list = document.createElement('div')
@@ -234,6 +236,11 @@ function route() {
   brief.innerHTML = `<b>Target · ${stage.boss}</b><strong>${selected < pilot.cleared ? 'Replay' : '+' + stage.bonus + ' CR first clear'}</strong>
     <p class="dispatch">${stage.objective}</p>
     <p>${stage.briefing}</p>`
+  const station = document.createElement('div')
+  station.className = 'station'
+  station.innerHTML = '<span class="dialogue" lang="tr"></span>'
+  brief.append(station)
+  radio(brief, startAudio)(briefings[selected], announce ? 'play' : 'ready')
   chart.append(brief)
   const loadout = document.createElement('button')
   loadout.className = 'loadout'
@@ -263,30 +270,13 @@ function openRun(next: Run) {
   else hangar()
 }
 
-const shopLines: Record<Loadout, string> = {
-  slug: 'Klasiklere döndük demek. Tarzını beğendim pilot.',
-  salvo: 'İki roket birden. İkisini de kaçırırsan çaylar senden.',
-  laser: 'Hizaya getir pilot. Bu lazerler delip geçer.',
-  spread: 'Koca bir filo mu var? Güzel. Geniş namluları taktım.',
-  rocket: 'Sen uçağı sür. Bırak güdümlü roketler kovalasın.',
-  tracker: 'Önünde tut yeter. Gerisini takip lazeri halleder.',
-  eclipse: 'Ateşlerini yakala. Üç ark dolunca hepsini geri yolla.',
-  broadside: 'Ortadakini vur. Yanındakilere ne oluyor izle.',
-}
-
-const shopDestinations = ['İstanbul’a mı', 'Kapadokya’ya mı', 'Antalya’ya mı', 'Wadi Rum’a mı', 'Dubai’ye mi']
-const shopDispatches = [
-  'Gatekeeper uçuş şifrelerimizi çaldı. Çay kutusuna saklamıştım. Onu Boğaz’da yakala.',
-  'Kestrel şifrelerimizle balonların arasına konvoy gizliyor. Röleyi vur.',
-  'Radarda senin adınla uçan iki jet var. Riptide’ı geç, sahtekârı iç kesime kadar takip et.',
-  'Sandstorm, Burdah yakınındaki vericiyi koruyor. Onu indir ki sinyalin izini sürelim.',
-  'Nightfall’un dronları İstanbul’a iniş izni almış. Piste varmadan komuta hattını kes.',
-]
-
-function shopMonitor(receipt?: string, reply?: string) {
-  const template = el('shop-radio') as HTMLTemplateElement
-  const screen = template.content.firstElementChild!.cloneNode(true) as HTMLElement
-  const line = screen.querySelector<HTMLElement>('.dialogue')!
+function shopHint(receipt?: string) {
+  if (run === 'arcade') {
+    const controls = window.matchMedia('(pointer: coarse)').matches
+      ? 'Laser Surge · Both lasers for 10s, once per flight.'
+      : 'Select with ' + slotRange + ' or Q / E. Press C for 10s of both lasers once per flight.'
+    return receipt ? receipt + ' · ' + controls : controls
+  }
   const lasers = pilot.owned.includes('laser') && pilot.owned.includes('tracker')
   const next = stages[pilot.cleared]
   const message = next && slots.some(name => requiredMission(pilot, run, name) === next)
@@ -294,35 +284,20 @@ function shopMonitor(receipt?: string, reply?: string) {
     : 'Full refunds on guns'
   const tip = pilot.cleared < 2 ? 'Defeat pays half. Aborting pays nothing.'
     : lasers ? 'Laser Surge ready once per flight.' : 'Own both lasers to unlock Laser Surge.'
-  screen.querySelector('small')!.textContent = (receipt ?? message) + ' · ' + tip
-  const say = (text: string) => {
-    line.textContent = text
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      screen.querySelectorAll('i').forEach((bar, i) => {
-        bar.getAnimations().forEach(animation => animation.cancel())
-        bar.animate({ transform: ['scaleY(1)', 'scaleY(.25)', 'scaleY(1.2)', 'scaleY(.6)', 'scaleY(1)'] },
-          { duration: 300 + i * 31, iterations: 6 })
-      })
-    }
-    shopRadio(text)
-  }
-  const advice = [
-    [
-      'Gatekeeper’ın burnu kızarınca hemen kaç. Bana güven.',
-      'Bırak Kestrel’in füzeleri yaklaşsın. Sonra çapraz kır.',
-      'Riptide’ın lazerleri arasındaki boşluğu gör. Oradan dal.',
-      'Sandstorm kanat, burun, kanat sırasıyla ateşler. Atışları say.',
-      'Nightfall için bir bomba sakla. Sonra bana teşekkür edersin.',
-    ][selected],
-    shopLines[pilot.equipped],
-    'Her silahı tam parasına geri alırım. Nükleerler tane hesabı.',
-    shopDispatches[selected],
-  ]
+  return (receipt ?? message) + ' · ' + tip
+}
+
+function shopMonitor(receipt?: string, reply: Line = 'welcome') {
+  const template = el('shop-radio') as HTMLTemplateElement
+  const screen = template.content.firstElementChild!.cloneNode(true) as HTMLElement
+  screen.querySelector('small')!.textContent = shopHint(receipt)
+  const say = radio(screen, startAudio)
+  const advice: Line[] = run === 'campaign'
+    ? [tips[selected], pilot.equipped, 'terms', briefings[selected]]
+    : [pilot.equipped, ...pilot.owned.filter(name => name !== pilot.equipped)]
   let turn = 0
-  screen.querySelector('button')!.onclick = () => say(advice[turn++ % advice.length])
-  if (reply) say(reply)
-  else line.textContent = receipt ? shopLines[pilot.equipped]
-    : shopDestinations[selected] + ' gidiyoruz? Bakalım bu jete neler takabiliriz.'
+  screen.querySelector<HTMLButtonElement>('.talk')!.onclick = () => say(advice[turn++ % advice.length])
+  say(reply)
   return screen
 }
 
@@ -349,8 +324,7 @@ function supplyRack() {
       if (!buySupply(pilot, run, item)) return
       save()
       sound('select')
-      hangar(supplies[item].name + (nuke ? ' loaded' : ' installed') + ' (−' + cost + ' CR)',
-        nuke ? 'İki nükleeri birleştirmek için çift bas. Fitile dikkat et.' : 'Sana kara delik sattım. Çayımdan uzak tut.')
+      hangar(supplies[item].name + (nuke ? ' loaded' : ' installed') + ' (−' + cost + ' CR)', item)
       el('dialog').scrollTop = scroll
     }
     rack.append(button)
@@ -358,19 +332,11 @@ function supplyRack() {
   return rack
 }
 
-function hangar(receipt?: string, reply?: string) {
+function hangar(receipt?: string, reply?: Line) {
   const campaign = run === 'campaign'
   if (campaign) panel('hangar', 'Erdoğan’s shop', 'Hangar computer', [['route', 'Flight plan'], ['launch', 'Launch · ' + stages[selected].place]])
   else panel('hangar', 'Choose weapon', 'Arcade · Breakwater', [['launch', 'Launch mission'], ['title', 'Main menu']])
-  if (campaign) el('content').append(shopMonitor(receipt, reply))
-  else {
-    const hint = document.createElement('p')
-    hint.textContent = window.matchMedia('(pointer: coarse)').matches
-      ? 'Laser Surge · Both lasers for 10s, once per flight.'
-      : 'Select with ' + slotRange + ' or Q / E. Press C for 10s of both lasers once per flight.'
-    el('content').append(hint)
-  }
-  el('content').append(supplyRack())
+  el('content').append(shopMonitor(receipt, reply), supplyRack())
   for (const [index, name] of slots.entries()) {
     const cost = price(run, name)
     const { info, name: title } = equipment[name]
@@ -399,7 +365,7 @@ function hangar(receipt?: string, reply?: string) {
     button.onclick = () => {
       const scroll = el('dialog').scrollTop
       equip(name)
-      hangar(title + ' equipped' + (owned ? '' : ' (−' + cost + ' CR)'), owned ? undefined : shopLines[name])
+      hangar(title + ' equipped' + (owned ? '' : ' (−' + cost + ' CR)'), name)
       el('dialog').scrollTop = scroll
     }
     if (!campaign || !owned || !cost) {
@@ -418,7 +384,7 @@ function hangar(receipt?: string, reply?: string) {
       save()
       sound('select')
       hangar(title + ' sold (+' + cost + ' CR)' + (active ? ' · Twin cannon equipped' : ''),
-        active ? 'Çift topu geri taktım. İşte iaden.' : 'Anlaştık. Kredilerin son kuruşuna kadar iade edildi.')
+        active ? 'reset' : 'refund')
       el('dialog').scrollTop = scroll
     }
     trade.append(button, resale)
@@ -459,6 +425,16 @@ function pause() {
   stats()
 }
 
+let defeatTurn = 0
+function debrief(id: Line, report: string | undefined, mode: 'play' | 'ready' | 'victory') {
+  const template = el('debrief') as HTMLTemplateElement
+  const screen = template.content.firstElementChild!.cloneNode(true) as HTMLElement
+  if (report) screen.querySelector('small')!.textContent = report
+  else screen.querySelector('small')!.remove()
+  el('content').append(screen)
+  radio(screen, startAudio)(id, mode)
+}
+
 function result() {
   const won = game.status === 'won'
   if (won) sound('won')
@@ -471,12 +447,8 @@ function result() {
     : [['hangar', 'Hangar'], ['launch', 'Fly again'], ['title', 'Main menu']]
   panel('result', heading, missionLabel(), actions)
   if (won || game.status === 'lost') el('heading').append(sticker(won ? 'won' : 'lost'))
-  if (game.stage && won) {
-    const report = document.createElement('p')
-    report.className = 'dispatch'
-    report.textContent = game.stage.report
-    el('content').append(report)
-  }
+  if (won) debrief(game.stage ? victories[selected] : 'breakwater', game.stage?.report, 'victory')
+  else if (game.status === 'lost') debrief(defeats[defeatTurn++ % defeats.length], game.stage?.briefing, 'play')
   stats(paid)
   if (bonus) {
     rows([['First clear', '+' + bonus + ' CR']])
@@ -520,7 +492,7 @@ function act(action: string) {
     case 'title': changeMode('title'); break
     case 'campaign': openRun('campaign'); break
     case 'arcade': openRun('arcade'); break
-    case 'route': route(); break
+    case 'route': route(false); break
     case 'shop':
       if (mode === 'result' && game.status === 'won') selected = Math.min(pilot.cleared, stages.length - 1)
       hangar()
@@ -588,6 +560,8 @@ el('audio').onclick = () => {
   if (!el('theme').hidden) return startAudio()
   enableAudio()
   const muted = toggleMute()
+  const listen = document.querySelector<HTMLButtonElement>('.listen')
+  if (listen) listen.disabled = muted
   el('audio').classList.toggle('muted', muted)
   el('audio').setAttribute('aria-label', muted ? 'Unmute' : 'Mute')
   if (!muted) sound('select')
@@ -644,7 +618,7 @@ window.addEventListener('keydown', e => {
     if (e.code === 'KeyX' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') bombPresses++
   } else if (mode === 'hangar' && slot && pilot.owned.includes(slot)) {
     equip(slot)
-    hangar()
+    hangar(undefined, slot)
   } else if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
     if (mode === 'title') menu.find(button => button.classList.contains('primary'))?.click()
     else el('actions').querySelector('button')?.click()
@@ -751,3 +725,8 @@ new Phaser.Game({
   input: { mouse: false, touch: false, keyboard: false },
   audio: { noAudio: true },
 })
+
+if (import.meta.env.DEV && location.search === '?debrief=istanbul') {
+  panel('result', 'Mission clear', 'Istanbul · Preview', [['title', 'Main menu']])
+  debrief('win1', stages[0].report, 'ready')
+}

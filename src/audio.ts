@@ -6,7 +6,10 @@ let master: GainNode
 let noise: AudioBuffer
 let blast: AudioBuffer
 let muted = false
-let transmission: SpeechSynthesisUtterance | undefined
+let cancelRadio: (() => void) | undefined
+const victoryNotes = [294, 440, 587, 740, 880, 1175]
+const noteLength = .58
+const noteSpacing = .094
 const volume = .46
 const lastPlayed = new Map<Sound, number>()
 const spacing: Partial<Record<Sound, number>> = { hit: .042, shoot: .045, capture: .06, broadside: .045, charge: .05, rail: .05 }
@@ -14,7 +17,6 @@ const spacing: Partial<Record<Sound, number>> = { hit: .042, shoot: .045, captur
 export function enableAudio() {
   if (!window.AudioContext) return
   if (!context) {
-    window.speechSynthesis?.getVoices()
     context = new AudioContext()
     master = context.createGain()
     master.gain.value = muted ? 0 : volume
@@ -38,34 +40,42 @@ export function toggleMute() {
 }
 
 export function stopRadio() {
-  if (!transmission) return
-  transmission = undefined
-  window.speechSynthesis.cancel()
+  cancelRadio?.()
 }
 
-export function shopRadio(line: string) {
+export function playRadio(clip: string, afterVictory: boolean, update: (seconds: number | null) => void) {
   stopRadio()
-  if (muted || document.hidden) return
-  if (context) {
-    play('bandpass', 2400, 1100, .13, .22, { hold: .04 })
-    play('sine', 970, 1240, .09, .12, { delay: .04 })
+  if (!clip || !context || muted || document.hidden) return update(null)
+  const source = context.createBufferSource()
+  const start = context.currentTime + (afterVictory ? noteLength + (victoryNotes.length - 1) * noteSpacing : 0)
+  const request = new AbortController()
+  let timer: number | undefined
+  cancelRadio = () => {
+    cancelRadio = undefined
+    request.abort()
+    window.clearInterval(timer)
+    source.onended = null
+    if (source.buffer) source.stop()
+    source.disconnect()
+    score?.bus.gain.setTargetAtTime(1, context.currentTime, .18)
+    update(null)
   }
-  const synth = window.speechSynthesis
-  const voices = synth?.getVoices().filter(v => /^tr([-_]|$)/i.test(v.lang))
-  if (!voices?.length) return
-  const male = /Cem|Tolga|Ahmet|Onur/i
-  const message = new SpeechSynthesisUtterance(line)
-  message.voice = voices.find(v => v.localService && male.test(v.name))
-    ?? voices.find(v => male.test(v.name))
-    ?? voices.find(v => v.localService)
-    ?? voices[0]
-  message.lang = message.voice.lang
-  message.volume = .75
-  message.onend = message.onerror = () => {
-    if (transmission === message) transmission = undefined
-  }
-  transmission = message
-  synth.speak(message)
+  fetch(clip, { signal: request.signal })
+    .then(response => response.arrayBuffer())
+    .then(bytes => context.decodeAudioData(bytes))
+    .then(buffer => {
+      if (request.signal.aborted) return
+      score?.bus.gain.setTargetAtTime(.32, context.currentTime, .05)
+      source.buffer = buffer
+      source.connect(master)
+      source.onended = stopRadio
+      const at = Math.max(start, context.currentTime)
+      source.start(at)
+      timer = window.setInterval(() => update(context.currentTime - at), 80)
+    })
+    .catch(() => {
+      if (!request.signal.aborted) stopRadio()
+    })
 }
 
 type Envelope = { delay?: number; attack?: number; hold?: number; q?: number; at?: number; bus?: GainNode }
@@ -430,8 +440,8 @@ export function sound(kind: Sound, pan = 0, heavy = false) {
     case 'won':
     case 'armor':
     case 'repair': {
-      const notes = kind === 'won' ? [294, 440, 587, 740, 880, 1175] : [440, 587, 880]
-      notes.forEach((note, i) => play('sine', note, note, .58, .26, { delay: i * .094, attack: .011 }))
+      const notes = kind === 'won' ? victoryNotes : [440, 587, 880]
+      notes.forEach((note, i) => play('sine', note, note, noteLength, .26, { delay: i * noteSpacing, attack: .011 }))
     }
   }
 }

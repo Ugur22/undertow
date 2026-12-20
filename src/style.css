@@ -536,8 +536,37 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
 .vendor [role=status] { text-transform: none }
 .dialogue { display: block; font-size: 15px; line-height: 1.4; color: #fff3dc; margin: 3px 0 6px }
 .vendor small { display: block; color: #a4c5d6; font-size: 12px; line-height: 1.35 }
+.debrief {
+  position: relative; grid-template-columns: 23% 1fr;
+  background: linear-gradient(110deg, #123444, #0b1e30 75%);
+}
+.debrief .monitor { display: grid; place-items: center; color: #adfff1 }
+.debrief svg { width: 88%; filter: drop-shadow(0 0 6px #65ffdf66) }
+.station .listen { min-width: 9em }
+.station .talk { margin-left: auto }
+.brief .station { width: 100%; padding-top: 8px; border-top: 1px solid #335065; gap: 12px }
+.brief .dialogue { text-transform: none; font-size: 13px; margin: 0 }
+.brief .listen { flex-shrink: 0 }
+.debrief .dialogue { margin-block: 7px }
+.playing .dialogue { color: #b6cddd }
+.dialogue .current { color: #ffce90 }
+.debrief small { border-top: 1px solid #335065; padding-top: 7px }
+@media (prefers-reduced-motion: no-preference) {
+  .playing .signal i { animation: receive .37s ease-in-out infinite alternate }
+  .playing .signal i:nth-child(even) { animation-duration: .21s }
+  .playing .signal i:nth-child(3) { animation-delay: -.3s }
+  @keyframes receive { from { transform: scaleY(.35) } to { transform: scaleY(1.25) } }
+}
 @media (max-width: 720px) {
   .vendor { grid-template-columns: 24% 1fr }
+  [data-mode=result] .panel:has(.debrief) h2 { font-size: min(10vw, 44px); margin: 6px 0 10px }
+  .station .listen { min-width: 7em }
+  .brief .dialogue { font-size: 11px }
+  .brief .station { gap: 6px; padding-top: 5px }
+  .station .listen .signal { display: none }
+  .station .talk { padding-inline: 5px }
+  .panel:has(.debrief) #actions { gap: 5px; margin-top: 14px }
+  .panel:has(.debrief) #actions button { padding: 0 5px; font-size: clamp(13px, 4vw, 18px); min-height: 44px }
   .monitor img { width: clamp(80px, 106%, 105px); transform: translate(-50%, -36%) }
   .transmission { padding: 5px 8px 8px }
   .station b { font-size: 17px }
@@ -567,13 +596,14 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   .trade .sell { padding: 0 4px }
 }
 @media (min-width: 801px) {
-  [data-mode=hangar] #terminal:not([hidden]) + #content { grid-template-columns: repeat(4,minmax(0,1fr)) }
-  [data-mode=hangar] #terminal:not([hidden]) + #content .gear { grid-column: auto; grid-template-columns: 40px 1fr; gap: 4px 7px; padding: 8px; font-size: 16px }
-  #terminal:not([hidden]) + #content .gear canvas { grid-area: 1 / 1 }
-  #terminal:not([hidden]) + #content .gear b { grid-area: 2 / 1 / 3 / 3; font-size: 11px }
+  [data-mode=hangar] .panel { width: min(100%, 950px) }
+  [data-mode=hangar] #content { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  [data-mode=hangar] #content .gear { grid-column: auto; grid-template-columns: 40px 1fr; gap: 4px 7px; padding: 8px; font-size: 16px }
+  [data-mode=hangar] #content .gear canvas { grid-area: 1 / 1 }
+  [data-mode=hangar] #content .gear b { grid-area: 2 / 1 / 3 / 3; font-size: 11px }
 }
 @media (min-width: 801px) and (max-height: 780px) {
-  [data-mode=hangar] .panel:has(#terminal:not([hidden])) { padding: 14px 20px }
+  [data-mode=hangar] .panel { padding: 14px 20px }
   [data-mode=hangar] #dialog { padding: 60px 10px 8px }
   [data-mode=hangar] #terminal { margin: 6px 0 10px }
   [data-mode=hangar] #terminal button { font-size: 30px }
@@ -581,7 +611,7 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   .transmission { padding: 5px 12px }
   .supplies { padding-bottom: 6px }
   .supplies button { padding-block: 5px }
-  [data-mode=hangar] #terminal:not([hidden]) + #content .gear { padding-block: 6px }
+  [data-mode=hangar] #content .gear { padding-block: 6px }
   [data-mode=hangar] #actions { margin-top: 10px }
 }
 @media (max-width: 720px) {
@@ -601,6 +631,8 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   #terminal:not([hidden]) ~ #actions button { padding: 0 5px; font-size: 16px }
 }
 @media (max-width: 360px) {
+  .station b { font-size: 15px; letter-spacing: 0 }
+  .station .listen { min-width: 5.5em }
   #terminal button { font-size: 19px; white-space: nowrap; padding-right: .8em }
   #terminal [aria-pressed=true]::after { right: .8em }
   .brief { font-size: 10px; padding: 8px }
@@ -608,6 +640,11 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   #terminal:not([hidden]) ~ #actions button { font-size: 14px }
 }
 @media (max-width: 480px) and (max-height: 740px) {
+  [data-mode=result] #dialog:has(.debrief) { padding: 58px 8px 8px }
+  .panel:has(.debrief) { padding: 10px }
+  .panel:has(.debrief) #content { gap: 4px }
+  .panel:has(.debrief) h2 canvas { max-height: 40px }
+  .debrief .dialogue { margin-block: 4px; line-height: 1.3 }
   [data-mode=route] .panel:has(#terminal) { padding: 8px }
   [data-mode=route] #terminal { margin: 6px 0 8px }
   [data-mode=route] #content { gap: 6px }
@@ -622,6 +659,13 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   .missions .trial span small { font-size: 9px; margin: 0 }
   .chart svg { max-height: max(86px, 36dvh - 112px) }
   #content .brief p { line-height: 1.4 }
+}
+@media (max-width: 480px) and (max-height: 620px) {
+  .chart svg { max-height: 66px }
+  .brief { padding: 6px; gap: 3px }
+  .brief .dialogue { font-size: 10px }
+  [data-mode=route] .missions button { padding-block: 2px }
+  [data-mode=route] #actions { margin-top: 5px }
 }
 @media (max-width: 720px) {
   [data-mode=hangar] #dialog:has(.vendor) { top: 60px; padding-top: 0 }
