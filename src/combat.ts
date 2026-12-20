@@ -1,15 +1,35 @@
 import type { Pilot, Stage } from './campaign'
 
 type Point = { x: number; y: number }
-export type Loadout = 'slug' | 'salvo' | 'laser' | 'spread' | 'rocket' | 'tracker' | 'eclipse' | 'broadside'
+export type Loadout = 'slug' | 'salvo' | 'laser' | 'spread' | 'drones' | 'tracker' | 'eclipse' | 'swarm'
+export type HostileWeapon = 'orb' | 'bullet' | 'sabot' | 'energy' | 'dumbfire' | 'missile' | 'plasma' | 'pulse'
+export type RailTint = 'crimson' | 'cyan' | 'amber' | 'violet' | 'jade'
 type Input = { dx: number; dy: number; fire: boolean; bomb: boolean; horizon?: boolean }
-type Shot = Point & { kind: 'slug' | 'salvo' | 'spread' | 'rocket' | 'orb'; vx: number; vy: number; payload?: 'broadside'; guidance?: number }
-type Core = Point & { age: number; strikes?: Point[] }
+type Projectile = Point & { vx: number; vy: number }
+type SwarmShot = Projectile & { kind: 'swarm'; target: Enemy; age: number; fan: number }
+type Round = Projectile & {
+  kind: 'slug' | 'salvo' | 'spread' | 'droneBolt' | 'orb'
+  guidance?: number
+  weapon?: HostileWeapon
+  accel?: number
+  maxSpeed?: number
+}
+export type Shot = Round | SwarmShot
 export type Well = Point & { age: number }
 type Beam = { offset: number; to?: Point; life: number }
-type Rail = { boss: Enemy; target: Point; gun: number; countdown: number; warning: number }
+export type Rail = {
+  boss: Enemy
+  target: Point
+  gun: number
+  countdown: number
+  warning: number
+  tint?: RailTint
+  muzzleY?: number
+  halfWidth?: number
+  damage?: number
+}
 type CombatEvent = Point & {
-  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'broadside' | 'horizon' | 'collapse'
+  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma'
   target?: Kind
   value?: number
   implosion?: boolean
@@ -27,7 +47,7 @@ const fleet = {
   hunter: { w: 24, h: 25, hp: 21, reward: 50, delay: 1.6 },
   boss:   { w: 95, h: 59, hp: 1150, reward: 500, delay: 2.2 },
 }
-const terrainTier: Record<Stage['terrain'], number> = { strait: 0, valley: 1, reef: 2, dunes: 3, city: 4 }
+const terrainTier: Record<Stage['terrain'], number> = { strait: 0, valley: 1, reef: 2, hills: 3, city: 4, lake: 5 }
 type Kind = keyof typeof fleet
 export const viewWidth = 600
 export const viewHeight = 480
@@ -45,9 +65,11 @@ export const surgeDuration = 10
 export const eclipseDuration = 1.75
 const eclipseCooldown = 1.5
 export const eclipseRadius = 74
-export const broadsideDelay = .2
-export const strikeDuration = .18
-const broadsideRange = 150
+const laserInterval = 1 / 3
+const trackerInterval = .3
+export const swarmSize = 5
+const swarmInterval = 1
+const packSize = 25
 export const horizonDuration = 3.2
 export const horizonCore = 68
 export const horizonBossDamage = 90
@@ -65,14 +87,13 @@ const innerCannon = { x: 6.4, y: -20 }
 const wingCannon = { x: 15.5, y: -11 }
 const noseLaser = { x: 0, y: -28 }
 const wingLaser = { x: 15.5, y: -17 }
-const rocketMount = { x: 0, y: -24 }
 const salvoMount = { x: 19, y: -14 }
 const spreadMount = { x: 20, y: -6 }
 const cannonCarry = .52
 const lateralDrag = 6
 
 export function cannonPlacement(loadout: Loadout, surging = false): CannonPlacement {
-  if (surging || loadout === 'laser' || loadout === 'salvo' || loadout === 'spread') return 'inner'
+  if (surging || loadout === 'laser' || loadout === 'salvo' || loadout === 'swarm' || loadout === 'spread') return 'inner'
   return 'wing'
 }
 type Enemy = Point & {
@@ -81,6 +102,9 @@ type Enemy = Point & {
   nextSpecial?: number
   specialCount?: number
   nextEscort?: number
+  burstLeft?: number
+  nextBurst?: number
+  burstAim?: number
   kind: Kind; origin: number; age: number; hp: number; maxHp: number
   flash: number; windup: number; nextVolley: number; volleys: number
 }
@@ -89,16 +113,17 @@ export function firingLances(enemy: Enemy) {
 }
 
 // The airframe stretches horizontally, so the gun heights stay in sprite pixels.
-export function railPath({ boss, gun, target, countdown }: Rail) {
+export function railPath({ boss, gun, target, countdown, muzzleY, halfWidth }: Rail) {
+  const width = halfWidth ?? railHalfWidth
   const x = (boss.x + gun) * horizontal
-  const y = boss.y * vertical + (gun ? 31 : 54)
+  const y = boss.y * vertical + (muzzleY ?? (gun ? 31 : 54))
   const dx = target.x * horizontal - x
   // Limit inward shots so a close pass can't turn a wing gun through the nose.
   const dy = Math.max(1, Math.abs(dx) * .5, target.y * vertical - y)
   const distance = Math.hypot(dx, dy)
   const ux = dx / distance, uy = dy / distance
   const side = ux < 0 ? -x / ux : (viewWidth - x) / ux
-  const reach = Math.min(side, (viewHeight - y) / uy) + railHalfWidth
+  const reach = Math.min(side, (viewHeight - y) / uy) + width
   const length = countdown > 0 ? reach : reach * Math.min(1, -countdown / .06)
   return { x, y, ux, uy, length }
 }
@@ -255,8 +280,7 @@ function mission(stage?: Stage) {
         line(130, 'boss', [240])
         break
 
-      case 'dunes':
-        // Act I: Red Canyon Laser Gates (0–48s)
+      case 'hills':
         line(0, 'lancer', [165, 315], .5)
         arrow(1.5, 240)
         line(4.5, 'skimmer', [130, 350], .45)
@@ -360,6 +384,32 @@ function mission(stage?: Stage) {
         line(156.5, 'interceptor', [85, 395], .42)
         pincer(159.5, 'skimmer', 95, 185, .4)
         line(168, 'boss', [240])
+        break
+
+      case 'lake':
+        // Echo repeats the approach from the opposite shore.
+        for (const [pass, start] of [0, 48, 96].entries()) {
+          const lead = pass % 2 ? 340 : 140
+          const reply = 480 - lead
+          arrow(start, lead)
+          arrow(start + 1.4, reply)
+          escort(start + 4, 'heavy', lead, 'interceptor', 80)
+          line(start + 7, 'hunter', [reply, lead], .65)
+          pincer(start + 10, 'wing', 65, 160)
+          corridor(start + 13, 'lancer', [lead, reply], 'skimmer', [85, 395])
+          line(start + 17, 'heli', pass ? [75, 405, 240] : [75, 405], .5)
+          echelon(start + 20, 'scout', 65, 70, 6, .28)
+          echelon(start + 21.4, 'scout', 415, -70, 6, .28)
+          corridor(start + 25, 'turret', [85, 395, 240], 'hunter', [reply, lead])
+          escort(start + 29, 'heavy', reply, pass ? 'hunter' : 'wing', 80)
+          line(start + 32, 'lancer', pass === 2 ? [95, 385, 240] : [lead, reply], .52)
+          pincer(start + 36, 'interceptor', 75, 175)
+          escort(start + 39, 'heavy', 240, 'skimmer', 140)
+          line(start + 43, pass === 2 ? 'heavy' : 'hunter', [lead, reply], .55)
+        }
+        line(146, 'lancer', [120, 360], .5)
+        pincer(149, 'skimmer', 80, 175)
+        line(158, 'boss', [240])
         break
     }
     return waves.sort((a, b) => a.at - b.at)
@@ -468,7 +518,7 @@ export class Combat {
   hp = 100
   reserve = 0
   bombs: number
-  lives = 0
+  lives: number
   pickups: Bonus[] = []
   bomb?: Point & { origin: Point; age: number; link?: Point & { at: number } }
   credits = 0
@@ -482,7 +532,9 @@ export class Combat {
   beams: Beam[] = []
   eclipse = { charge: 0, captured: 0, cooldown: 0, rechargeTime: eclipseCooldown }
   arcs: { from: Point; to: Point; bend: number; life: number }[] = []
-  cores: Core[] = []
+  swarmLocks: Enemy[] = []
+  private swarmTime = 0
+  repair: boolean
   readonly hasHorizon: boolean
   private horizonUsed = false
   well?: Well
@@ -494,7 +546,7 @@ export class Combat {
   private nextBonus = 0
   private gun = 0
   private cannonSpeed = 0
-  private weaponCooldown = 0
+  private nextPulse: Partial<Record<Loadout, number>> = {}
   private surgePulse = 0
   private surgeEnd?: number
   private kills = 0
@@ -505,12 +557,14 @@ export class Combat {
   private readonly bonusSchedule: Bonus[]
   private readonly waves: ReturnType<typeof mission>
 
-  constructor(loadout: Loadout, stage?: Stage, gear?: Pick<Pilot, 'owned' | 'bombs' | 'horizon'>) {
+  constructor(loadout: Loadout, stage?: Stage, gear?: Pick<Pilot, 'owned' | 'bombs' | 'horizon' | 'repair' | 'shield'>) {
     this.stage = stage
     this.tier = stage ? terrainTier[stage.terrain] : 3
     this.bonusSchedule = stage ? campaignBonuses : arcadeBonuses
     this.waves = mission(stage)
     this.bombs = gear?.bombs ?? 0
+    this.repair = gear?.repair ?? false
+    this.lives = gear?.shield ? 1 : 0
     this.hasHorizon = gear?.horizon ?? false
     this.hasSurge = !stage || !!(gear?.owned.includes('laser') && gear.owned.includes('tracker'))
     this.loadout = loadout
@@ -519,8 +573,8 @@ export class Combat {
   private reward(value: number) { return this.stage ? Math.floor(value / campaignRewardDivisor) : value }
   get pickupValue() { return this.stage ? campaignPortraitReward : portraitReward }
   get repairAmount() {
-    if (this.hp < 100) return Math.min(25, 100 - this.hp)
-    return this.stage ? Math.max(0, 25 - this.reserve) : 25
+    if (this.hp < 100) return Math.min(packSize, 100 - this.hp)
+    return this.stage ? Math.max(0, packSize - this.reserve) : packSize
   }
   get eclipseArcs() { return Math.min(3, 1 + Math.floor(3 * this.eclipse.charge / eclipseDuration)) }
   get surgeReady() { return this.hasSurge && this.surgeEnd === undefined }
@@ -529,8 +583,9 @@ export class Combat {
 
   activateSurge() {
     if (!this.surgeReady || this.status !== 'playing') return false
+    this.surgePulse = this.time
     this.surgeEnd = this.time + surgeDuration
-    this.weaponCooldown = 0
+    this.resetSwarm()
     return true
   }
 
@@ -583,7 +638,6 @@ export class Combat {
     }
     for (const e of this.enemies) this.advance(e, dt)
     if (this.well) this.advanceWell(this.well, dt)
-    if (this.cores.length) this.cores = this.cores.filter(core => this.advanceCore(core, dt))
     for (const beam of this.beams) beam.life -= dt
     this.beams = this.beams.filter(beam => beam.life > 0)
     if (this.arcs.length) this.arcs = this.arcs.filter(arc => (arc.life -= dt) > 0)
@@ -595,6 +649,7 @@ export class Combat {
     this.fire(input.fire, dt)
     this.advanceBomb(input.bomb, dt)
     if (this.rails.length) this.rails = this.rails.filter(rail => {
+      if (rail.boss.hp <= 0 || rail.boss.y > 640) return false
       const before = rail.countdown
       rail.countdown -= dt
       if (rail.countdown <= -railDuration) return false
@@ -606,10 +661,17 @@ export class Combat {
       const dx = p.x * horizontal - x, dy = p.y * vertical - y
       const along = dx * ux + dy * uy
       const across = dx * uy - dy * ux
-      if (along >= 0 && along <= length && Math.abs(across) < railHalfWidth) this.hurt(18)
+      if (along >= 0 && along <= length && Math.abs(across) < (rail.halfWidth ?? railHalfWidth)) {
+        this.hurt(rail.damage ?? 18)
+      }
       return true
     })
-    this.shots = this.shots.filter(s => this.moveShot(s, dt))
+    this.interceptMissiles()
+    const activeShots = this.shots
+    this.shots = []
+    for (const s of activeShots) {
+      if (this.moveShot(s, dt)) this.shots.push(s)
+    }
     this.enemies = this.enemies.filter(e => {
       if (e.hp <= 0 || e.y > 680) return false
       if (!this.well && firingLances(e)
@@ -640,7 +702,7 @@ export class Combat {
       this.repairs.length = 0
       this.pickups.length = 0
       this.rails.length = 0
-      this.cores.length = 0
+      this.resetSwarm()
       this.well = undefined
       this.bomb = undefined
     }
@@ -707,36 +769,6 @@ export class Combat {
     return false
   }
 
-  private advanceCore(core: Core, dt: number) {
-    core.age += dt
-    if (core.strikes) return core.age < broadsideDelay + strikeDuration
-    // At 120 Hz, 24 ticks sum to just under 200 ms.
-    if (core.age + Number.EPSILON < broadsideDelay) return true
-    core.strikes = []
-    for (const side of [-1, 1]) {
-      let nearest: Enemy | undefined
-      let best = broadsideRange
-      for (const e of this.enemies) {
-        if (e.hp <= 0 || e.y < 0 || e.y >= 640) continue
-        // Keep the 45° flanks symmetric in the projected flight area.
-        const dx = (e.x - core.x) * horizontal * side
-        const dy = (e.y - core.y) * vertical
-        if (dx <= 0 || Math.abs(dy) > dx) continue
-        const distance = Math.hypot(dx, dy)
-        if (distance > best) continue
-        best = distance
-        nearest = e
-      }
-      if (nearest) {
-        core.strikes.push({ x: nearest.x, y: nearest.y })
-        this.damage(nearest, 3, nearest)
-      }
-    }
-    if (!core.strikes.length) return false
-    this.emit('broadside', core, core.strikes.length)
-    return true
-  }
-
   private advanceEclipse(held: boolean, dt: number) {
     const field = this.eclipse
     field.cooldown = Math.max(0, field.cooldown - dt)
@@ -771,50 +803,142 @@ export class Combat {
     field.cooldown = field.rechargeTime
   }
 
+  get drones() {
+    if (this.loadout !== 'drones' || this.surgeLeft || this.status !== 'playing') return []
+    const bank = this.playerVx * horizontal / flightSpeed
+    return [-1, 1].map(side => {
+      const offset = side * 40 - bank * 6
+      const x = clamp(this.player.x + offset, 10, 470)
+      // Tuck the outside pod forward when there isn't room beside the wing.
+      const tucked = Math.abs(x - this.player.x - offset)
+      const y = this.player.y + 6 + side * Math.sin(this.time * 3) * 3 - tucked * 1.8
+      const angle = bank * .43 - (x - this.player.x) * horizontal / 340
+      return { x, y: Math.max(20, y), angle }
+    })
+  }
+
+  private fireDrones(held: boolean) {
+    if (this.time + 1e-10 < (this.nextPulse.drones ?? 0)) return
+    if (!held && !this.enemies.some(e => e.hp > 0 && e.y >= 0 && e.y < this.player.y)
+      && !this.shots.some(s => s.kind === 'orb' && s.weapon === 'missile' && s.y < this.player.y)) return
+    for (const { x, y, angle } of this.drones) {
+      const dx = Math.sin(angle) / horizontal, dy = -Math.cos(angle) / vertical
+      this.shots.push({ kind: 'droneBolt', x: x + dx * 11, y: y + dy * 11, vx: dx * 610, vy: dy * 610 })
+    }
+    this.emit('drones', this.player)
+    this.nextPulse.drones = this.time + 1 / 6
+  }
+
+  private interceptMissiles() {
+    if (!this.shots.some(s => s.kind === 'droneBolt')) return
+    // Resolve both projectiles together so a hit never depends on which one spawned first.
+    const spent = new Set<Shot>()
+    for (const missile of this.shots) {
+      if (missile.kind !== 'orb' || missile.weapon !== 'missile') continue
+      const bolt = this.shots.find(s => s.kind === 'droneBolt' && !spent.has(s)
+        && Math.hypot((s.x - missile.x) * horizontal, (s.y - missile.y) * vertical) <= 12)
+      if (!bolt) continue
+      spent.add(bolt)
+      spent.add(missile)
+      this.emit('intercept', missile)
+    }
+    if (spent.size) this.shots = this.shots.filter(s => !spent.has(s))
+  }
+
+  private resetSwarm() {
+    this.swarmLocks.length = 0
+    this.swarmTime = 0
+  }
+
+  private advanceSwarm(dt: number) {
+    const { x, y } = this.player
+    const targets = this.enemies.filter(e => e.hp > 0 && e.y >= 0 && e.y < y + salvoMount.y && e.x >= 0 && e.x <= 480)
+    if (!targets.length) return this.resetSwarm()
+    const distance = (e: Enemy) => ((e.x - x) * horizontal) ** 2 + ((e.y - y) * vertical) ** 2
+    targets.sort((a, b) => distance(a) - distance(b))
+    const count = Math.min(swarmSize, 1 + Math.floor(this.swarmTime * swarmSize / swarmInterval + 1e-10))
+    // Spread locks before stacking, including when a new escort enters mid-cycle.
+    for (let i = 0; i < count; i++) this.swarmLocks[i] = targets[i % targets.length]
+    this.swarmTime += dt
+    if (this.swarmTime + 1e-10 < swarmInterval) return
+    this.swarmLocks.sort((a, b) => a.x - b.x)
+    this.swarmLocks.forEach((target, i) => {
+      const fan = i - Math.floor(swarmSize / 2)
+      const side = fan < 0 ? -1 : 1
+      this.shots.push({ kind: 'swarm', target, fan, age: 0,
+        x: x + side * salvoMount.x, y: y + salvoMount.y, vx: 0, vy: 0 })
+    })
+    this.emit('swarm', this.player)
+    this.resetSwarm()
+  }
+
+  private guideMissile(s: SwarmShot, dt: number) {
+    s.age += dt
+    if (s.age > 1.65) return false
+    if (s.target.hp <= 0 || s.target.y >= 640) {
+      const targets = this.enemies.filter(e => e.hp > 0 && e.y >= 0 && e.y < this.player.y)
+      if (!targets.length) return false
+      const range = (e: Enemy) => Math.hypot((e.x - s.x) * horizontal, (e.y - s.y) * vertical)
+      s.target = targets.reduce((a, b) => range(a) < range(b) ? a : b)
+    }
+    const dx = (s.target.x - s.x) * horizontal
+    const dy = (s.target.y - s.y) * vertical
+    const speed = 740 / Math.max(1, Math.hypot(dx, dy))
+    // The wings eject outward before guidance takes over. Keep the fan inside the screen at the rails.
+    const launch = Math.max(0, 1 - s.age / .22)
+    s.vx = (s.fan * 270 * launch + dx * speed * (1 - launch)) / horizontal
+    s.vy = (-230 * launch + dy * speed * (1 - launch)) / vertical
+    s.x = clamp(s.x + dt * s.vx, 2, 478)
+    s.y += dt * s.vy
+    const { w, h } = fleet[s.target.kind]
+    if (Math.abs(s.x - s.target.x) > w + 2 || Math.abs(s.y - s.target.y) > h + 4) return true
+    this.damage(s.target, 3, s)
+    return false
+  }
+
   private fire(held: boolean, dt: number) {
     this.gun -= dt
-    this.weaponCooldown -= dt
     const surging = this.surgeLeft > 0
-    if (surging) {
-      this.surgePulse -= dt
-      if (this.surgePulse <= 0) {
-        this.fireLaser('tracker')
-        this.fireLaser('laser')
-        this.surgePulse += .4
-      }
+    if (surging && this.time + 1e-10 >= this.surgePulse) {
+      this.fireLaser('tracker')
+      this.fireLaser('laser')
+      this.surgePulse = this.time + laserInterval
     }
-    if (!held || this.gun > 0) return
+    if (!surging && this.loadout === 'drones') this.fireDrones(held)
+    if (!surging && held && this.loadout === 'swarm') this.advanceSwarm(dt)
+    else if (this.swarmTime) this.resetSwarm()
+    if (!held) return
     const { x, y } = this.player
-    this.gun = 0.095
-    this.emit('shoot', this.player)
-    const mount = this.cannonMount === 'inner' ? innerCannon : wingCannon
-    const payload = !surging && this.loadout === 'broadside' ? this.loadout : undefined
-    for (const side of [-1, 1]) {
-      this.shots.push({ kind: 'slug', payload, x: x + side * mount.x, y: y + mount.y, vx: this.cannonSpeed * cannonCarry, vy: -690 })
-      if (!surging && this.weaponCooldown <= 0 && this.loadout === 'spread') {
-        this.shots.push({ kind: 'spread', x: x + side * spreadMount.x, y: y + spreadMount.y, vx: side * 176, vy: -585 })
+    if (this.gun <= 1e-10) {
+      this.gun = .1
+      this.emit('shoot', this.player)
+      const mount = this.cannonMount === 'inner' ? innerCannon : wingCannon
+      for (const side of [-1, 1]) {
+        this.shots.push({ kind: 'slug', x: x + side * mount.x, y: y + mount.y, vx: this.cannonSpeed * cannonCarry, vy: -690 })
       }
     }
-    if (surging || this.weaponCooldown > 0) return
+    // Laser locks must not wait for the next cannon volley.
+    if (surging || this.time + 1e-10 < (this.nextPulse[this.loadout] ?? 0)) return
     switch (this.loadout) {
       case 'spread':
-        this.weaponCooldown = .18
-        break
-      case 'rocket':
-        this.shots.push({ kind: 'rocket', x: x + rocketMount.x, y: y + rocketMount.y, vx: 0, vy: -470 })
-        this.emit('rocket', this.player)
-        this.weaponCooldown = .76
+        for (const side of [-1, 1]) {
+          this.shots.push({ kind: 'spread', x: x + side * spreadMount.x, y: y + spreadMount.y, vx: side * 176, vy: -585 })
+        }
+        this.emit('spread', this.player)
+        this.nextPulse.spread = this.time + .2
         break
       case 'salvo':
         for (const side of [-1, 1]) {
           this.shots.push({ kind: 'salvo', x: x + side * salvoMount.x, y: y + salvoMount.y, vx: 0, vy: -560 })
         }
-        this.emit('rocket', this.player)
-        this.weaponCooldown = 1.08
+        this.emit('salvo', this.player)
+        this.nextPulse.salvo = this.time + 1.1
         break
       case 'laser':
       case 'tracker':
-        if (this.fireLaser(this.loadout)) this.weaponCooldown = this.loadout === 'tracker' ? .38 : .4
+        if (this.fireLaser(this.loadout)) {
+          this.nextPulse[this.loadout] = this.time + (this.loadout === 'tracker' ? trackerInterval : laserInterval)
+        }
         break
     }
   }
@@ -884,6 +1008,7 @@ export class Combat {
           && s.y > e.y && s.y < e.y + 175 && Math.abs(s.x - e.x) < 26)) {
           const away = e.x < this.player.x ? -1 : 1
           e.sidestep = e.x + 82 * (e.x < 110 || e.x > 370 ? side : away)
+          if (e.nextVolley < 9 && e.volleys < 3) e.nextVolley = Math.min(e.nextVolley, t + .3)
         }
         if (e.sidestep) e.x += clamp(e.sidestep - e.x, -230 * dt, 230 * dt)
         break
@@ -898,7 +1023,9 @@ export class Combat {
         if (t >= e.nextVolley + lanceDuration) {
           if (this.player.y > e.y + 60) {
             const aim = Math.atan2(this.player.x - e.x, this.player.y - e.y)
-            this.fan(e.x, e.y + 18, aim, this.tier >= 3 ? 3 : 1, .22, 198 + this.tier * 8)
+            const speed = 205 + this.tier * 8
+            this.hostileShot('plasma', e.x, e.y + 18, aim, speed)
+            this.emit('plasma', e)
           }
           e.nextVolley = e.volleys === 0 ? 4.4 : (this.tier >= 2 && e.volleys === 1 ? 5.95 : Infinity)
           e.volleys++
@@ -911,26 +1038,12 @@ export class Combat {
       case 'turret':
         e.y += dt * 55
         break
-      case 'boss': {
-        const overdrive = e.hp <= e.maxHp / 4
-        const enraged = e.hp <= e.maxHp / 2
-        const pace = 1 + this.tier * .07 + (overdrive ? .24 : enraged ? .12 : 0)
-        const lunge = overdrive ? 22 + Math.sin(t * 2.6) * 14 : enraged ? 10 + Math.sin(t * 2.2) * 10 : 0
-        e.y = Math.min(108 + lunge, -59 + t * 88) + Math.sin(t * 1.8) * 12
-        const sweep = Math.max(0, t - 2)
-        const feint = this.stage ? Math.sin(sweep * (1.65 + this.tier * .12)) * (.44 + this.tier * .04) : Math.sin(sweep * 1.5) * .35
-        const span = Math.min(150, 127 + this.tier * 5 + (overdrive ? 8 : 0))
-        e.x = 240 + span * Math.sin(sweep * .68 * pace + feint)
-        if (this.well) {
-          const tug = horizonScale(this.well.age) * .36
-          e.x += (this.well.x - e.x) * tug
-          e.y += (this.well.y - e.y) * tug
-        } else {
-          if (enraged && t >= (e.nextSpecial ?? 0)) this.bossSpecial(e, this.stage)
-          if (this.wave >= this.waves.length) this.bossEscort(e)
-        }
+      case 'boss':
+        this.advanceBoss(e)
         break
-      }
+    }
+    if (e.burstLeft && t >= (e.nextBurst ?? 0)) {
+      this.fireEnemyBurst(e)
     }
     e.windup = e.nextVolley - t <= volleyWarning ? Math.max(0, e.nextVolley - t) : 0
     if (t < e.nextVolley) return
@@ -941,43 +1054,178 @@ export class Combat {
       const count = {
         scout: this.tier >= 2 ? 2 : 1,
         wing: 3,
-        heli: 3,
-        heavy: 4,
-        turret: 5,
+        heli: 2,
+        heavy: 3,
+        turret: 3,
         interceptor: 2,
         skimmer: 3,
         hunter: 3,
       }[e.kind]
-      const reload = e.kind === 'interceptor' ? 1.15 : e.kind === 'wing' ? 1.18 : e.kind === 'skimmer' ? 1.32
-        : e.kind === 'hunter' ? 1.58 : Math.max(1.22, 1.68 - this.tier * .09)
+      const reload = e.kind === 'interceptor' ? 1.15 : e.kind === 'wing' ? 1.25 : e.kind === 'skimmer' ? 1.32
+        : e.kind === 'hunter' ? 1.58 : e.kind === 'heli' ? 1.9 : e.kind === 'heavy' ? 1.65 : e.kind === 'turret' ? 1.8
+        : Math.max(1.26, 1.7 - this.tier * .09)
       e.nextVolley = e.volleys + 1 >= count ? Infinity : t + reload
       if (this.player.y > e.y + 75) {
         const aim = Math.atan2(this.player.x - e.x, this.player.y - e.y)
         if (e.kind === 'interceptor') {
+          // High-velocity predictive HVAP sabot needles
           const lead = clamp(this.player.x + this.playerVx * .45, 26, 454)
-          this.fan(e.x, e.y + 14, Math.atan2(lead - e.x, this.player.y - e.y), e.volleys ? 2 : 3, .19, Math.round(255 * pace))
+          const leadAim = Math.atan2(lead - e.x, this.player.y - e.y)
+          this.fan(e.x, e.y + 14, leadAim, e.volleys ? 2 : 3, .17, Math.round(268 * pace), 'sabot')
         } else if (e.kind === 'skimmer') {
-          this.fan(e.x, e.y + 10, aim, 3, .23, Math.round(224 * pace))
+          // RX1 Tsunami directional pulse spread (straight, clean trajectories)
+          this.fan(e.x, e.y + 10, aim, 3, .24, Math.round(220 * pace), 'pulse')
+          this.emit('blaster', e)
         } else if (e.kind === 'hunter') {
+          // Dedicated AIM air-to-air guided homing missile platform
           this.missile(e.x, e.y + 16, side)
-          if (e.volleys > 0 && this.tier >= 3) this.fan(e.x, e.y + 16, aim, 2, .34, Math.round(205 * pace))
+          if (this.tier >= 3 && e.volleys > 0) {
+            this.missile(e.x - side * 12, e.y + 14, -side)
+          }
         } else if (e.kind === 'heli') {
-          for (const offset of [-16, 16]) this.fan(e.x + offset, e.y + 12, aim, 1, 0, Math.round(192 * pace))
-          if (e.volleys > 0 && this.tier >= 1) this.fan(e.x, e.y + 14, aim, 1, 0, Math.round(212 * pace))
+          // Stub-wing Hydra rocket pod ripple salvo (left-right-left-right)
+          const rockets = this.tier >= 2 ? 4 : 3
+          e.burstAim = aim
+          e.burstLeft = rockets
+          e.nextBurst = t
+          this.fireEnemyBurst(e)
         } else if (e.kind === 'heavy') {
-          const count = e.volleys % 2 ? 6 : 5
-          this.fan(e.x, e.y + 19, aim, count, count === 6 ? .25 : .29, Math.round(178 * pace))
+          // Heavy Red Plasma Fireball 3-way salvo
+          this.fan(e.x, e.y + 20, aim, e.volleys % 2 || this.tier >= 2 ? 3 : 2, .25, Math.round(188 * pace), 'plasma')
+          this.emit('plasma', e)
         } else if (e.kind === 'turret') {
-          const count = e.volleys % 2 && this.tier >= 2 ? 4 : 3
-          this.fan(e.x, e.y + 10, aim, count, .3, Math.round(162 * pace))
+          // Surface Laser Defense Battery (active right from Mission 1) + heavy plasma backup
+          if (!this.well && e.volleys % 2 === 0 && e.y > 18 && e.y < 340) {
+            const warn = this.tier < 2 ? .95 : .82
+            this.rails.push({
+              boss: e,
+              target: { x: this.player.x, y: this.player.y },
+              gun: 0,
+              muzzleY: 14,
+              halfWidth: 8,
+              damage: 14,
+              warning: warn,
+              countdown: warn,
+              tint: 'cyan',
+            })
+          } else {
+            this.fan(e.x, e.y + 14, aim, this.tier >= 2 ? 2 : 1, .22, Math.round(178 * pace), 'plasma')
+            this.emit('plasma', e)
+          }
         } else if (e.kind === 'wing') {
-          this.fan(e.x, e.y + 10, aim, this.tier >= 1 ? 2 : 1, .2, Math.round(224 * pace))
+          // Futuristic Spaceship: twin violet ion-blaster bolts from both wings
+          for (const wingSide of [-1, 1]) {
+            const wx = e.x + wingSide * 13
+            const wAim = Math.atan2(this.player.x - wx, this.player.y - (e.y + 10))
+            this.hostileShot('energy', wx, e.y + 10, wAim, Math.round(234 * pace))
+          }
+          if (this.tier >= 2 && e.volleys % 2) {
+            this.hostileShot('energy', e.x, e.y + 12, aim, Math.round(244 * pace))
+          }
+          this.emit('blaster', e)
         } else {
-          this.fan(e.x, e.y + 10, aim, this.tier >= 4 && e.volleys > 0 ? 2 : 1, .22, Math.round(186 * pace))
+          // Scout: twin parallel 20mm wing-root machine-gun burst
+          for (const gunSide of [-1, 1]) {
+            this.hostileShot('bullet', e.x + gunSide * 6, e.y + 10, aim, Math.round(212 * pace))
+          }
+          e.burstAim = aim
+          e.burstLeft = 1
+          e.nextBurst = t + .14
         }
       }
     }
     e.volleys++
+  }
+
+  private fireEnemyBurst(e: Enemy) {
+    if (!e.burstLeft || e.y < -10 || e.y > 560) {
+      e.burstLeft = 0
+      return
+    }
+    const pace = 1 + this.tier * .055
+    if (e.kind === 'scout') {
+      const aim = this.player.y > e.y + 60
+        ? Math.atan2(this.player.x - e.x, this.player.y - e.y)
+        : (e.burstAim ?? 0)
+      for (const gunSide of [-1, 1]) {
+        this.hostileShot('bullet', e.x + gunSide * 6, e.y + 11, aim, Math.round(224 * pace))
+      }
+      e.burstLeft--
+      return
+    }
+    if (e.kind === 'heli') {
+      const total = this.tier >= 2 ? 4 : 3
+      const index = total - e.burstLeft
+      const pod = index % 2 ? 16 : -16
+      const dir = e.origin < 240 ? 1 : -1
+      const spread = (index - (total - 1) / 2) * .12 * dir
+      const podAim = Math.atan2(this.player.x - (e.x + pod), Math.max(85, this.player.y - (e.y + 13)))
+      this.dumbfire(e.x + pod, e.y + 13, podAim * .85 + spread, pace)
+      this.emit('pod', { x: e.x + pod, y: e.y + 13 })
+      e.burstLeft--
+      if (e.burstLeft > 0) e.nextBurst = e.age + .17
+    }
+  }
+
+  private advanceBoss(e: Enemy) {
+    const t = e.age
+    const overdrive = e.hp <= e.maxHp / 4
+    const enraged = e.hp <= e.maxHp / 2
+    const pace = 1 + this.tier * .07 + (overdrive ? .24 : enraged ? .12 : 0)
+    const lunge = overdrive ? 20 : enraged ? 10 : 0
+    const entry = Math.min(1, (t * 88) / 167)
+    const sweep = Math.max(0, t - 2)
+    const terrain = this.stage?.terrain
+    if (terrain === 'strait') {
+      // Gatekeeper: disciplined naval patrol that brakes into steady broadside stations.
+      const u = sweep * .72 * pace
+      const station = Math.sin(u) + .24 * Math.sin(3 * u)
+      e.x = 240 + (116 + (overdrive ? 10 : 0)) * clamp(station, -1.08, 1.08)
+      e.y = -59 + entry * (164 + lunge) + Math.sin(t * 1.5) * 7
+    } else if (terrain === 'valley') {
+      // Kestrel: swooping raptor figure-8 canyon dives.
+      const u = sweep * .82 * pace
+      e.x = 240 + (136 + (overdrive ? 8 : 0)) * Math.sin(u)
+      const swoop = sweep > 0 ? Math.sin(u * 2) * (24 + (enraged ? 6 : 0)) : 0
+      e.y = -59 + entry * (168 + lunge) + swoop
+    } else if (terrain === 'reef') {
+      // Riptide: fluid tidal surge and ebb across reef currents.
+      const u = sweep * .68 * pace
+      e.x = 240 + 132 * Math.sin(u + Math.sin(u * 2) * .32)
+      const swell = sweep > 0 ? (1 - Math.cos(sweep * 1.45 * pace)) * 17 : 0
+      e.y = -59 + entry * (154 + lunge) + swell
+    } else if (terrain === 'hills') {
+      // Sandstorm: heavy stalking siege platform that leans toward the player's sector.
+      const u = sweep * .58 * pace
+      const stalk = sweep > 0 ? clamp((this.player.x - 240) * .22, -32, 32) * Math.min(1, sweep * .5) : 0
+      e.x = clamp(240 + 114 * Math.sin(u + Math.sin(u * 1.7) * .38) + stalk, 96, 384)
+      e.y = -59 + entry * (162 + lunge) + Math.sin(t * 1.3) * 8
+    } else if (terrain === 'lake') {
+      const u = sweep * .71 * pace
+      e.x = 240 + 140 * Math.sin(u) ** 3
+      e.y = -59 + entry * (158 + lunge) + 35 * Math.sin(u) ** 2
+    } else if (terrain === 'city') {
+      // Nightfall: crisp autonomous vector-slides between tactical overwatch nodes.
+      const u = sweep * .78 * pace
+      const vector = Math.sin(u) + .32 * Math.sin(2 * u)
+      e.x = clamp(240 + 118 * vector, 96, 384)
+      const hover = sweep > 0 ? Math.cos(u * 2) * 14 : 0
+      e.y = -59 + entry * (165 + lunge) + hover
+    } else {
+      // Dreadnought (Arcade): heavy multi-engine warship sweep.
+      const feint = Math.sin(sweep * 1.5) * .35
+      const span = Math.min(150, 134 + (overdrive ? 8 : 0))
+      e.x = 240 + span * Math.sin(sweep * .68 * pace + feint)
+      e.y = Math.min(108 + lunge, -59 + t * 88) + Math.sin(t * 1.8) * 12
+    }
+    if (this.well) {
+      const tug = horizonScale(this.well.age) * .36
+      e.x += (this.well.x - e.x) * tug
+      e.y += (this.well.y - e.y) * tug
+    } else {
+      if (enraged && t >= (e.nextSpecial ?? 0)) this.bossSpecial(e, this.stage)
+      if (this.wave >= this.waves.length) this.bossEscort(e)
+    }
   }
 
   private bossEscort(boss: Enemy) {
@@ -996,8 +1244,9 @@ export class Combat {
         case 'strait': return overdrive ? ['interceptor', 'scout'] : ['scout', 'scout']
         case 'valley': return overdrive ? ['skimmer', 'skimmer'] : ['skimmer', 'scout']
         case 'reef': return overdrive ? ['hunter', 'interceptor'] : ['skimmer', 'interceptor']
-        case 'dunes': return overdrive ? ['hunter', 'interceptor'] : ['interceptor', 'skimmer']
+        case 'hills': return overdrive ? ['hunter', 'interceptor'] : ['interceptor', 'skimmer']
         case 'city': return overdrive ? ['hunter', 'interceptor'] : ['skimmer', 'interceptor']
+        case 'lake': return overdrive ? ['skimmer', 'hunter'] : ['wing', 'interceptor']
         default: return overdrive ? ['hunter', 'interceptor'] : ['skimmer', 'interceptor']
       }
     })()
@@ -1011,8 +1260,28 @@ export class Combat {
   }
 
   private missile(x: number, y: number, direction: number) {
-    this.shots.push({ kind: 'orb', x, y, vx: direction * 75, vy: 178, guidance: 1.25 })
+    this.shots.push({ kind: 'orb', weapon: 'missile', x, y, vx: direction * 75, vy: 178, guidance: 1.25 })
     this.emit('rocket', { x, y })
+  }
+
+  private dumbfire(x: number, y: number, angle: number, pace = 1) {
+    this.hostileShot('dumbfire', x, y, angle, Math.round(138 * pace), {
+      accel: Math.round(240 * pace),
+      maxSpeed: Math.round(288 * pace),
+    })
+  }
+
+  private hostileShot(
+    weapon: HostileWeapon,
+    x: number,
+    y: number,
+    angle: number,
+    speed: number,
+    extra: Partial<Round> = {},
+  ) {
+    const vx = Math.sin(angle) * speed
+    const vy = Math.cos(angle) * speed
+    this.shots.push({ kind: 'orb', weapon, x, y, vx, vy, ...extra })
   }
 
   private bossSpecial(e: Enemy, stage?: Stage) {
@@ -1020,14 +1289,19 @@ export class Combat {
     const count = e.specialCount ?? 0
     e.specialCount = count + 1
     const terrain = stage?.terrain
-    const margin = terrain === 'city' ? 90 : terrain === 'reef' ? 48 : 0
+    const tint: RailTint = terrain === 'reef' ? 'cyan'
+      : terrain === 'hills' ? 'amber'
+      : terrain === 'city' ? 'violet'
+      : terrain === 'lake' ? 'jade'
+      : 'crimson'
+    const margin = terrain === 'city' || terrain === 'lake' ? 90 : terrain === 'reef' ? 48 : 0
     const x = clamp(this.player.x, 26 + margin, 454 - margin)
     const pair = () => {
       for (const side of [-1, 1]) this.missile(e.x + side * 60, e.y + 35, side)
     }
     const rail = (offset: number, warning: number, delay = 0, gun = Math.sign(offset) * 59) => {
       const target = { x: clamp(x + offset, 26, 454), y: this.player.y }
-      this.rails.push({ boss: e, target, gun, warning, countdown: warning + delay })
+      this.rails.push({ boss: e, target, gun, warning, countdown: warning + delay, tint })
     }
     switch (terrain) {
       case 'strait':
@@ -1069,7 +1343,7 @@ export class Combat {
           e.nextSpecial = e.age + 2.5
         }
         break
-      case 'dunes': {
+      case 'hills': {
         const direction = x < 240 ? 1 : -1
         const warning = overdrive ? .74 : .8
         const step = overdrive ? .31 : .38
@@ -1078,6 +1352,15 @@ export class Combat {
         e.nextSpecial = e.age + (overdrive ? 1.95 : 2.25)
         break
       }
+      case 'lake':
+        rail(0, .86)
+        for (const side of [-1, 1]) {
+          rail(side * 88, .86, .5)
+          if (overdrive) rail(side * 46, .86, .94)
+        }
+        this.missile(e.x, e.y + 35, 0)
+        e.nextSpecial = e.age + (overdrive ? 2.45 : 2.7)
+        break
       case 'city':
         pair()
         if (overdrive) {
@@ -1110,78 +1393,196 @@ export class Combat {
     const enraged = e.hp <= e.maxHp / 2
     const phase = e.volleys % 8
     const y = e.y + 35
-    e.nextVolley = e.age + (overdrive ? .54 : enraged ? .68 : .86)
+    e.nextVolley = e.age + (overdrive ? .56 : enraged ? .68 : .84)
     const aim = Math.atan2(this.player.x - e.x, this.player.y - y)
+    const canLaser = !enraged && !this.well && !this.rails.length
     switch (this.stage?.terrain) {
-      case 'strait':
-        e.nextVolley = e.age + (overdrive ? .57 : enraged ? .67 : .84)
-        this.fan(e.x, y, aim, overdrive ? 7 : enraged ? 5 : 3, .25, overdrive ? 232 : 218)
-        if (phase % 3 === 2) this.fan(e.x, y + 10, phase % 2 ? .12 : -.12, overdrive ? 9 : 7, .23, 188)
-        if (enraged || phase % 2) {
+      case 'strait': {
+        // Gatekeeper: Twin wing HVAP Sabot cannons, heavy Red Plasma core, and Spinal Deathray laser.
+        e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .84)
+        if (canLaser && phase === 5) {
+          this.rails.push({
+            boss: e,
+            target: { x: this.player.x, y: this.player.y },
+            gun: 0,
+            warning: 1.05,
+            countdown: 1.05,
+            tint: 'crimson',
+          })
+        }
+        if (phase % 3 === 2) {
+          this.fan(e.x, y + 10, aim, overdrive ? 5 : 3, .24, overdrive ? 212 : 194, 'plasma')
+          this.emit('plasma', e)
+        } else {
+          this.fan(e.x, y + 8, aim, overdrive ? 5 : 3, .21, overdrive ? 242 : 224, 'sabot')
           const lead = clamp(this.player.x + this.playerVx * .36, 26, 454)
           for (const side of [-1, 1]) {
             const gun = e.x + side * 60
-            this.fan(gun, y, Math.atan2(lead - gun, this.player.y - y), 1, 0, 256)
+            this.hostileShot('sabot', gun, y, Math.atan2(lead - gun, this.player.y - y), 258)
           }
         }
         return
+      }
       case 'valley': {
-        e.nextVolley = e.age + (overdrive ? .56 : enraged ? .66 : .82)
-        const swing = .2 + .15 * Math.sin(e.volleys * .82)
-        for (const side of [-1, 1]) {
-          this.fan(e.x + side * 60, y, -side * swing, overdrive ? 4 : 4, .23, overdrive ? 202 : 190)
+        // Kestrel: 4-pod underwing Hydra Rocket salvos, rapid nose 20mm Machine-Gun, and AIM Homing Missiles.
+        e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .84)
+        if (phase % 2 === 0) {
+          for (const side of [-1, 1]) {
+            for (const pod of [36, 58]) {
+              const rx = e.x + side * pod
+              const podAim = Math.atan2(this.player.x - rx, this.player.y - y) * .65 - side * .08
+              this.dumbfire(rx, y, podAim, overdrive ? 1.1 : 1)
+            }
+          }
+          this.emit('pod', e)
+          if (!enraged && phase === 4) this.missile(e.x, y + 6, 0)
+        } else {
+          this.fan(e.x, y + 6, aim, overdrive ? 5 : 3, .2, overdrive ? 242 : 226, 'bullet')
+          for (const side of [-1, 1]) {
+            const gun = e.x + side * 58
+            const swing = -side * (.2 + .12 * Math.sin(e.volleys * .85))
+            this.fan(gun, y, swing, 2, .2, 210, 'bullet')
+          }
         }
-        this.fan(e.x, y, aim, overdrive ? 3 : enraged ? 3 : phase % 2 ? 3 : 1, .25, 224)
         return
       }
-      case 'reef':
+      case 'reef': {
+        // Riptide: Twin forward Azure Laser prongs, straight RX1 Tsunami Pulse waves, and prong Ion-Blasters.
         e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .84)
-        this.fan(e.x, y, (phase % 3 - 1) * .11, overdrive ? 13 : 11, .22, overdrive ? 186 : 174)
-        if (enraged || phase % 2) {
-          this.fan(e.x, y, aim, overdrive ? 5 : 3, .25, 236)
+        if (canLaser && phase === 4) {
+          for (const side of [-1, 1]) {
+            this.rails.push({
+              boss: e,
+              target: { x: clamp(this.player.x + side * 54, 34, 446), y: this.player.y },
+              gun: side * 59,
+              halfWidth: 11,
+              damage: 16,
+              warning: .95,
+              countdown: .95,
+              tint: 'cyan',
+            })
+          }
+        }
+        if (phase % 2 === 0) {
+          const count = overdrive ? 9 : 7
+          const drift = (phase % 4 - 1.5) * .08
+          this.fan(e.x, y + 6, drift, count, .22, overdrive ? 196 : 182, 'pulse')
         } else {
           for (const side of [-1, 1]) {
-            const gun = e.x + side * 60
-            this.fan(gun, y, Math.atan2(this.player.x - gun, this.player.y - y), 2, .22, 214)
+            const prong = e.x + side * 59
+            const pAim = Math.atan2(this.player.x - prong, this.player.y - y)
+            this.fan(prong, y, pAim, overdrive ? 3 : 2, .2, 232, 'energy')
           }
+          this.fan(e.x, y + 8, aim, 3, .24, 212, 'pulse')
+          this.emit('blaster', e)
         }
         return
-      case 'dunes': {
-        e.nextVolley = e.age + (overdrive ? .42 : enraged ? .49 : .6)
-        this.fan(e.x, y, Math.sin(phase * Math.PI / 4) * .72, overdrive ? 9 : 7, .22, overdrive ? 214 : 200)
-        const gun = e.x + (phase % 2 ? (phase % 4 === 1 ? -60 : 60) : 0)
-        this.fan(gun, y, Math.atan2(this.player.x - gun, this.player.y - y), overdrive ? 3 : enraged ? 2 : 1, .23, 232)
+      }
+      case 'hills': {
+        // Sandstorm: Sweeping Vulcan 20mm curtains, tri-turret Red Plasma + HVAP Sabots, and sequential Thermal Lasers.
+        e.nextVolley = e.age + (overdrive ? .44 : enraged ? .51 : .62)
+        if (canLaser && phase === 6) {
+          const dir = this.player.x < 240 ? 1 : -1
+          for (let i = 0; i < 2; i++) {
+            this.rails.push({
+              boss: e,
+              target: { x: clamp(this.player.x + i * 68 * dir, 30, 450), y: this.player.y },
+              gun: (i === 0 ? -59 : 0) * dir,
+              halfWidth: 12,
+              damage: 16,
+              warning: .88,
+              countdown: .88 + i * .36,
+              tint: 'amber',
+            })
+          }
+        }
+        const sweep = Math.sin(phase * Math.PI / 4) * .68
+        this.fan(e.x, y + 6, sweep, overdrive ? 7 : 5, .22, overdrive ? 216 : 200, 'bullet')
+        const turretOffset = phase % 2 ? (phase % 4 === 1 ? -60 : 60) : 0
+        const gun = e.x + turretOffset
+        const gunAim = Math.atan2(this.player.x - gun, this.player.y - y)
+        if (phase % 2 === 0) {
+          this.fan(gun, y + 4, gunAim, overdrive ? 3 : 2, .24, 196, 'plasma')
+        } else {
+          this.fan(gun, y, gunAim, overdrive ? 3 : 2, .19, 246, 'sabot')
+        }
         return
       }
-      case 'city':
+      case 'lake': {
+        e.nextVolley = e.age + (overdrive ? .53 : enraged ? .62 : .74)
+        const side = phase % 2 ? 1 : -1
+        this.fan(e.x + side * 59, y, aim - side * .14, overdrive ? 5 : 4, .21, 220, 'energy')
+        this.fan(e.x - side * 59, y, side * .34, 3, .26, 176, 'pulse')
+        if (phase % 4 === 2) this.fan(e.x, y + 9, aim, 2, .19, 256, 'sabot')
+        if (canLaser && phase === 4) {
+          this.rails.push({ boss: e, target: { ...this.player }, gun: 0, warning: .95, countdown: .95, tint: 'jade' })
+        }
+        return
+      }
+      case 'city': {
+        // Nightfall: AIM Missiles, Dumbfire Rocket Pods, Tsunami Pulses, Ion-Blasters, and Command Lasers.
         e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .8)
+        if (canLaser && phase === 5) {
+          for (const side of [-1, 1]) {
+            this.rails.push({
+              boss: e,
+              target: { x: clamp(this.player.x + side * 72, 34, 446), y: this.player.y },
+              gun: side * 59,
+              halfWidth: 12,
+              damage: 16,
+              warning: .92,
+              countdown: .92,
+              tint: 'violet',
+            })
+          }
+        }
         if (phase % (enraged ? 4 : 3) === 0) this.missile(e.x, y, 0)
-        this.fan(e.x, y, aim, overdrive ? 5 : enraged ? 5 : 3, .24, overdrive ? 194 : 180)
-        break
+        if (phase < 3) {
+          for (const side of [-1, 1]) {
+            const bay = e.x + side * 60
+            const bayAim = Math.atan2(this.player.x - bay, this.player.y - y)
+            this.dumbfire(bay, y, bayAim * .8, overdrive ? 1.12 : 1.04)
+          }
+          this.emit('pod', e)
+          this.fan(e.x, y + 10, aim, 3, .22, 232, 'energy')
+        } else if (phase < 6) {
+          this.fan(e.x, y + 12, (phase - 4) * .11, overdrive ? 9 : 7, .22, 188, 'pulse')
+        } else {
+          for (const side of [-1, 1]) {
+            this.fan(e.x + 60 * side, y, side * (phase === 6 ? -.42 : .24), overdrive ? 6 : 5, .2, 228, 'energy')
+          }
+          this.emit('blaster', e)
+        }
+        return
+      }
     }
+    // Arcade Dreadnought: multi-battery heavy warship arsenal
     if (phase < 3) {
-      for (const x of [e.x - 60, e.x + 60]) {
-        const wingAim = Math.atan2(this.player.x - x, this.player.y - y)
-        this.fan(x, y, wingAim, overdrive ? 4 : enraged ? 3 : 2, 0.26, 228)
+      for (const side of [-1, 1]) {
+        const gun = e.x + side * 60
+        const wingAim = Math.atan2(this.player.x - gun, this.player.y - y)
+        this.fan(gun, y, wingAim, overdrive ? 3 : 2, .24, 226, 'bullet')
+        if (phase === 1) this.dumbfire(gun, y, wingAim * .75, 1.05)
       }
     } else if (phase < 6) {
-      this.fan(e.x, y + 14, (phase - 4) * 0.11, overdrive ? 15 : 13, 0.21, 178)
+      this.fan(e.x, y + 14, (phase - 4) * .11, overdrive ? 11 : 9, .21, 184, 'pulse')
     } else {
       for (const side of [-1, 1]) {
-        this.fan(e.x + 60 * side, y, side * (phase === 6 ? -0.46 : 0.24), overdrive ? 7 : 6, 0.19, 212)
+        this.fan(e.x + 60 * side, y, side * (phase === 6 ? -.44 : .24), overdrive ? 5 : 4, .22, 206, 'plasma')
       }
     }
   }
 
-  private fan(x: number, y: number, angle: number, count: number, gap: number, speed: number) {
+  private fan(x: number, y: number, angle: number, count: number, gap: number, speed: number, weapon: HostileWeapon = 'orb') {
     for (let i = 0; i < count; i++) {
       const a = angle + (i - (count - 1) / 2) * gap
-      this.shots.push({ kind: 'orb', x, y, vx: Math.sin(a) * speed, vy: Math.cos(a) * speed })
+      this.hostileShot(weapon, x, y, a, speed)
     }
   }
 
   private moveShot(s: Shot, dt: number) {
     if (this.status !== 'playing') return false
+    if (s.kind === 'swarm') return this.guideMissile(s, dt)
     if (s.kind === 'orb' && this.well) return !this.attract(this.well, s, dt, true)
     if (s.guidance) {
       // Commit to the last heading before reaching the jet so a late turn evades the missile.
@@ -1189,17 +1590,13 @@ export class Combat {
       const desired = clamp((this.player.x - s.x) * 2.2, -175, 175)
       s.vx += clamp(desired - s.vx, -300 * dt, 300 * dt)
     }
-    if (s.kind === 'rocket') {
-      let best = Infinity
-      for (const e of this.enemies) {
-        if (e.hp <= 0 || e.y >= s.y || e.y < 0) continue
-        const dx = e.x - s.x
-        const dy = s.y - e.y
-        const distance = Math.hypot(dx, dy)
-        if (distance + Math.abs(dx) >= best) continue
-        best = distance + Math.abs(dx)
-        s.vx = 470 * dx / distance
-        s.vy = -470 * dy / distance
+    if (s.accel) {
+      const speed = Math.hypot(s.vx, s.vy)
+      if (speed > 0 && speed < (s.maxSpeed ?? 320)) {
+        const next = Math.min(s.maxSpeed ?? 320, speed + s.accel * dt)
+        const ratio = next / speed
+        s.vx *= ratio
+        s.vy *= ratio
       }
     }
     if (s.kind === 'slug') {
@@ -1219,18 +1616,17 @@ export class Combat {
         return false
       }
       if (Math.hypot(this.player.x - s.x, this.player.y - s.y) >= 13) return true
-      this.hurt(s.guidance === undefined ? 12 : 16)
+      const hitDamage = s.guidance !== undefined || s.weapon === 'plasma' ? 16
+        : s.weapon === 'dumbfire' ? 14
+        : 12
+      this.hurt(hitDamage)
       return false
     }
     for (const e of this.enemies) {
       if (e.hp <= 0 || e.y < 0) continue
       const { w, h } = fleet[e.kind]
       if (Math.abs(s.x - e.x) <= w + 2 && Math.abs(s.y - e.y) <= h + 7) {
-        const damage = s.kind === 'salvo' || s.kind === 'rocket' ? 3 : 1
-        this.damage(e, damage, s)
-        if (e.hp <= 0 && e.y < 640 && e.kind !== 'boss') {
-          if (s.payload === 'broadside') this.cores.push({ x: e.x, y: e.y, age: 0 })
-        }
+        this.damage(e, s.kind === 'salvo' ? 3 : 1, s)
         return false
       }
     }
@@ -1256,6 +1652,11 @@ export class Combat {
     const absorbed = Math.min(this.reserve, amount)
     this.reserve -= absorbed
     this.hp = Math.max(0, this.hp - (amount - absorbed))
+    if (this.repair && this.hp > 0 && this.hp <= 100 - packSize) {
+      this.repair = false
+      this.hp += packSize
+      this.emit('repair', this.player, packSize)
+    }
     if (!this.hp && this.lives > 0) {
       this.lives--
       this.hp = 100

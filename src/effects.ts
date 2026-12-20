@@ -1,6 +1,6 @@
 import {
-  horizonCore, horizonScale, type Well, broadsideDelay, eclipseDuration, eclipseRadius, horizonDuration, horizontal,
-  railCharge, railDuration, railHalfWidth, railPath, strikeDuration, vertical, type Combat,
+  horizonCore, horizonScale, type Well, eclipseDuration, eclipseRadius, horizonDuration, horizontal,
+  railCharge, railDuration, railHalfWidth, railPath, vertical, type Combat, type RailTint,
 } from './combat'
 
 const fireFrames: HTMLCanvasElement[] = []
@@ -96,50 +96,34 @@ export function collapseRing(ctx: CanvasRenderingContext2D, radius: number, t: n
   }
 }
 
-export function broadsideCore(ctx: CanvasRenderingContext2D, core: Combat['cores'][number], reduced: boolean) {
-  const { age, strikes } = core
-  const charge = reduced ? .7 : Math.min(1, age / broadsideDelay)
+export function swarmReticles(ctx: CanvasRenderingContext2D, locks: Combat['swarmLocks']) {
+  if (!locks.length) return
   ctx.save()
-  ctx.translate(core.x * horizontal, core.y * vertical)
-  if (strikes) {
-    ctx.globalAlpha = reduced ? .85 : Math.min(1, (1 - (age - broadsideDelay) / strikeDuration) * 1.5)
-    ctx.lineJoin = 'round'
-    for (const target of strikes) {
-      const dx = (target.x - core.x) * horizontal
-      const dy = (target.y - core.y) * vertical
-      const bend = Math.min(1, Math.abs(dx) / 80) * (core.y < 48 ? 1 : Math.sign(dx))
-      ctx.beginPath()
-      ctx.moveTo(0, 0)
-      ctx.lineTo(dx * .23, dy * .23 + 9 * bend)
-      ctx.lineTo(dx * .35, dy * .35 + 4 * bend)
-      ctx.lineTo(dx * .52, dy * .52 + 14 * bend)
-      ctx.lineTo(dx * .49, dy * .49 + 3 * bend)
-      ctx.lineTo(dx * .76, dy * .76 + 8 * bend)
-      ctx.lineTo(dx, dy)
-      for (const [width, color] of [[11, '#7b230863'], [6, '#ff811b'], [3.5, '#ffdb4a'], [1.8, '#ffffea']] as const) {
-        ctx.strokeStyle = color
-        ctx.lineWidth = width
-        ctx.stroke()
-      }
-      glow(ctx, '#fff5a1', dx, dy, 34)
+  const counts = new Map<Combat['enemies'][number], number>()
+  for (const e of locks) if (e.hp > 0) counts.set(e, (counts.get(e) ?? 0) + 1)
+  for (const [e, count] of counts) {
+    const x = e.x * horizontal, y = e.y * vertical
+    const radius = e.kind === 'boss' ? 34 : 18
+    ctx.beginPath()
+    for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+      ctx.moveTo(x + dx * (radius - 7), y + dy * radius)
+      ctx.lineTo(x + dx * radius, y + dy * radius)
+      ctx.lineTo(x + dx * radius, y + dy * (radius - 7))
     }
-  } else {
-    const reach = 11 + 26 * charge ** 2
-    glow(ctx, '#ff980e', 0, 0, reach * 3, 14)
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = '#fff9ae'
-      ctx.fillRect(0, -.8, side * reach, 1.6)
-      ctx.fillRect(side * (reach - 1), -2, 2, 4)
+    ctx.lineWidth = 3.5
+    ctx.strokeStyle = '#09111ebf'
+    ctx.stroke()
+    ctx.strokeStyle = '#ffdc69'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    for (let i = 0; i < count; i++) {
+      const px = x + (i - (count - 1) / 2) * 6
+      ctx.fillStyle = '#151627'
+      ctx.fillRect(px - 3, y + radius - 2, 6, 6)
+      ctx.fillStyle = '#ffdc69'
+      ctx.fillRect(px - 2, y + radius - 1, 4, 4)
     }
   }
-  glow(ctx, '#ffb01c', 0, 0, 42)
-  ctx.rotate(Math.PI / 4)
-  const radius = 4 + charge * 2
-  ctx.fillStyle = '#ffffd8'
-  ctx.strokeStyle = '#8f3208'
-  ctx.lineWidth = 2
-  ctx.strokeRect(-radius, -radius, radius * 2, radius * 2)
-  ctx.fillRect(-radius, -radius, radius * 2, radius * 2)
   ctx.restore()
 }
 
@@ -266,66 +250,100 @@ export function rotor(ctx: CanvasRenderingContext2D, x: number, y: number, angle
   ctx.restore()
 }
 
+const railPalettes: Record<RailTint, {
+  cold: string; hot: string; guideBg: string; guideCold: string; guideHot: string
+  spark: string; coreFill: string; haloEdge: string; haloMid: string; haloCenter: string
+  sheath: string; muzzle: string; impact: string
+}> = {
+  crimson: {
+    cold: '#ff244c', hot: '#ff0d3c', guideBg: '#510921', guideCold: '#ff6b86', guideHot: '#ffd0dc',
+    spark: '#ff9bb0', coreFill: '#ffdbe3', haloEdge: '#ff154b', haloMid: '#ff104b', haloCenter: '#ff9c6d',
+    sheath: '#ff7864', muzzle: '#ff244f', impact: '#ffad60',
+  },
+  cyan: {
+    cold: '#10c8ff', hot: '#00e5ff', guideBg: '#06384f', guideCold: '#5ce4ff', guideHot: '#d4fbff',
+    spark: '#8cf4ff', coreFill: '#dcfeff', haloEdge: '#00b8ff', haloMid: '#00d9ff', haloCenter: '#94fbff',
+    sheath: '#4ceeff', muzzle: '#00d5ff', impact: '#6cf7ff',
+  },
+  amber: {
+    cold: '#ff8c1a', hot: '#ffb319', guideBg: '#4d2305', guideCold: '#ffb454', guideHot: '#fff0c7',
+    spark: '#ffd280', coreFill: '#fff1cc', haloEdge: '#ff6a00', haloMid: '#ff9500', haloCenter: '#ffe082',
+    sheath: '#ffb94e', muzzle: '#ff8811', impact: '#ffd066',
+  },
+  jade: {
+    cold: '#14e899', hot: '#42ffb4', guideBg: '#003c3a', guideCold: '#66ffc0', guideHot: '#ecfff4',
+    spark: '#aeffdb', coreFill: '#effff3', haloEdge: '#00ae82', haloMid: '#0be39f', haloCenter: '#c4ffde',
+    sheath: '#67ffcb', muzzle: '#39ffaf', impact: '#adffdf',
+  },
+  violet: {
+    cold: '#a938ff', hot: '#cf52ff', guideBg: '#2e084f', guideCold: '#cb80ff', guideHot: '#f3dcff',
+    spark: '#dfa6ff', coreFill: '#f4e0ff', haloEdge: '#901aff', haloMid: '#b538ff', haloCenter: '#f3a6ff',
+    sheath: '#d875ff', muzzle: '#b833ff', impact: '#e89eff',
+  },
+}
+
 export function railBeam(ctx: CanvasRenderingContext2D, rail: Combat['rails'][number], reduced: boolean) {
   const { countdown, warning } = rail
   if (countdown > warning) return
+  const theme = railPalettes[rail.tint ?? 'crimson']
   const { x, y, ux, uy, length } = railPath(rail)
-  const width = railHalfWidth
+  const width = rail.halfWidth ?? railHalfWidth
+  const scale = width / railHalfWidth
   ctx.save()
   ctx.transform(uy, -ux, ux, uy, x, y)
   if (countdown > 0) {
     const charge = 1 - countdown / warning
     const hot = Math.max(0, 1 - countdown / railCharge)
-    const color = hot > 0 ? '#ff0d3c' : '#ff244c'
+    const color = hot > 0 ? theme.hot : theme.cold
     const guide = length * (reduced ? 1 : Math.min(1, (warning - countdown) / .12))
     ctx.globalAlpha = .65 + .35 * charge
-    ctx.fillStyle = '#510921'
-    ctx.fillRect(-1.7, 0, 3.4, guide)
-    ctx.fillStyle = hot > 0 ? '#ffd0dc' : '#ff6b86'
-    ctx.fillRect(-.8, 0, 1.6, guide)
+    ctx.fillStyle = theme.guideBg
+    ctx.fillRect(-1.7 * scale, 0, 3.4 * scale, guide)
+    ctx.fillStyle = hot > 0 ? theme.guideHot : theme.guideCold
+    ctx.fillRect(-.8 * scale, 0, 1.6 * scale, guide)
     ctx.globalAlpha = 1
-    glow(ctx, color, 0, 0, 34 + charge * 46)
+    glow(ctx, color, 0, 0, (34 + charge * 46) * scale)
     if (!reduced) {
-      ctx.fillStyle = '#ff9bb0'
+      ctx.fillStyle = theme.spark
       for (let i = 0; i < 10; i++) {
         const angle = i * Math.PI / 5 + charge
-        const radius = 6 + 23 * ((i * .37 + 2 * (1 - charge)) % 1)
+        const radius = (6 + 23 * ((i * .37 + 2 * (1 - charge)) % 1)) * scale
         ctx.fillRect(Math.cos(angle) * radius - 1, Math.sin(angle) * radius - 1, 2, 2)
       }
     }
     ctx.lineWidth = 2
     ctx.strokeStyle = color
-    ctx.fillStyle = hot > 0 ? '#ffffff' : '#ffdbe3'
+    ctx.fillStyle = hot > 0 ? '#ffffff' : theme.coreFill
     ctx.beginPath()
-    ctx.arc(0, 0, 2.5 + charge * 5, 0, Math.PI * 2)
+    ctx.arc(0, 0, (2.5 + charge * 5) * scale, 0, Math.PI * 2)
     ctx.fill()
     ctx.stroke()
-    glow(ctx, '#ffd1dc', 0, 0, 14 + hot * 68, 7)
+    glow(ctx, theme.guideHot, 0, 0, (14 + hot * 68) * scale, 7)
   } else {
     const remaining = 1 + countdown / railDuration
     const flare = reduced ? 0 : Math.max(0, 1 + countdown / .1)
-    const core = 3 + 3 * remaining + 5 * flare
+    const core = (3 + 3 * remaining + 5 * flare) * scale
     const halo = ctx.createLinearGradient(-width * 2, 0, width * 2, 0)
-    halo.addColorStop(0, '#ff154b00')
-    halo.addColorStop(.25, '#ff154b66')
-    halo.addColorStop(.3, '#ff104bdf')
-    halo.addColorStop(.5, '#ff9c6d')
-    halo.addColorStop(.7, '#ff104bdf')
-    halo.addColorStop(.75, '#ff154b66')
-    halo.addColorStop(1, '#ff154b00')
+    halo.addColorStop(0, theme.haloEdge + '00')
+    halo.addColorStop(.25, theme.haloEdge + '66')
+    halo.addColorStop(.3, theme.haloMid + 'df')
+    halo.addColorStop(.5, theme.haloCenter)
+    halo.addColorStop(.7, theme.haloMid + 'df')
+    halo.addColorStop(.75, theme.haloEdge + '66')
+    halo.addColorStop(1, theme.haloEdge + '00')
     ctx.fillStyle = halo
     ctx.fillRect(-width * 2, 0, width * 4, length)
-    ctx.fillStyle = '#ff7864'
-    ctx.fillRect(-core - 3, 0, core * 2 + 6, length)
-    ctx.fillStyle = '#fffde2'
+    ctx.fillStyle = theme.sheath
+    ctx.fillRect(-core - 3 * scale, 0, core * 2 + 6 * scale, length)
+    ctx.fillStyle = '#fffde8'
     ctx.fillRect(-core, 0, core * 2, length)
     ctx.beginPath()
     ctx.arc(0, 0, core, 0, Math.PI * 2)
     ctx.fill()
-    glow(ctx, '#ff244f', 0, 0, 94, 72)
-    glow(ctx, '#fffbdd', 0, 0, 42 + flare * 74, 26)
-    glow(ctx, '#ffad60', 0, length, 52, 48)
-    glow(ctx, '#fffae7', 0, length, 34, 24)
+    glow(ctx, theme.muzzle, 0, 0, 94 * scale, 72 * scale)
+    glow(ctx, '#fffbdd', 0, 0, (42 + flare * 74) * scale, 26 * scale)
+    glow(ctx, theme.impact, 0, length, 52 * scale, 48 * scale)
+    glow(ctx, '#fffae7', 0, length, 34 * scale, 24 * scale)
   }
   ctx.restore()
 }

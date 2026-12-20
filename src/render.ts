@@ -4,10 +4,10 @@ import {
   type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning,
   horizontal, vertical, viewWidth as WIDTH, viewHeight as VIEW,
 } from './combat'
-import { drawLandscape, landmarkPosition } from './ocean'
+import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
 import {
-  beamLine, broadsideCore, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperBlast, hyperDuration, plume, railBeam, rotor, shockwave,
+  beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperBlast, hyperDuration, plume, railBeam, rotor, shockwave,
 } from './effects'
 
 export const rail = 16
@@ -19,11 +19,11 @@ function project({ x, y }: { x: number; y: number }) {
 }
 
 const masks = new Map<string, HTMLCanvasElement>()
-function mask(kind: Sprite, color: string) {
-  const key = kind + color
+function mask(kind: Sprite, color: string, terrain?: Stage['terrain']) {
+  const key = kind + (terrain ?? '') + color
   let image = masks.get(key)
   if (!image) {
-    const source = sprite(kind)
+    const source = sprite(kind, terrain)
     image = document.createElement('canvas')
     image.width = source.width
     image.height = source.height
@@ -52,10 +52,11 @@ export class FlightView {
   private wreck?: { x: number; y: number; age: number; credits: number }
   get resultDelay() { return this.wreck && !reducedMotion.matches ? 2.2 : .85 }
   private muzzle = 0
+  private droneFlash = 0
   private damage = 0
   private pickupNotice?: { text: string; life: number }
   private bank = 0
-  private smoke: { x: number; y: number; age: number }[] = []
+  private smoke: { x: number; y: number; vx: number; vy: number; age: number }[] = []
   private lastPuff = 0
   private detonations: { x: number; y: number; age: number; hyper: boolean }[] = []
 
@@ -73,9 +74,8 @@ export class FlightView {
         this.shake = Math.max(this.shake, 8)
         this.effects.push({ ...project({ x, y }), size: value!, life: .85, duration: .85, collapse: true })
         break
-      case 'broadside':
-        if (value === 2) this.shake = Math.max(this.shake, 3.5)
-        break
+      case 'drones': this.droneFlash = .055; break
+      case 'intercept': this.burst(x, y, 18, .24); break
       case 'capture':
         this.effects.push({ ...project({ x, y }), size: 15, duration: .22, life: .22, repair: true })
         break
@@ -145,7 +145,7 @@ export class FlightView {
   }
 
   private image(kind: Sprite, x: number, y: number, tint?: string, terrain?: Stage['terrain']) {
-    const img = tint ? mask(kind, tint) : sprite(kind, terrain)
+    const img = tint ? mask(kind, tint, terrain) : sprite(kind, terrain)
     const aircraft = kind === 'boss' || kind === 'heavy' || kind === 'wing' || kind === 'scout'
       || kind === 'interceptor' || kind === 'skimmer' || kind === 'hunter'
     const width = img.width / spriteScale * (aircraft ? horizontal : 1)
@@ -276,18 +276,24 @@ export class FlightView {
     const fade = Math.min(1, (2.35 - age) * 3)
     ctx.save()
     ctx.globalAlpha = fade
+    const accent = stage?.terrain === 'reef' ? '#36e8ff'
+      : stage?.terrain === 'city' ? '#b96eff'
+      : stage?.terrain === 'lake' ? '#67ffcb'
+      : stage?.terrain === 'hills' ? '#ffbc4c'
+      : stage?.terrain === 'valley' ? '#ff9e3d'
+      : '#ff8043'
     if (!reduced) {
       ctx.fillStyle = '#01091566'
       ctx.fillRect(0, 0, WIDTH, VIEW)
       for (const side of [-1, 1]) {
         const edge = x + side * (125 + 72 * (1 - reveal))
-        ctx.fillStyle = '#ff934d'
+        ctx.fillStyle = accent
         for (const dy of [-1, 1]) {
           ctx.fillRect(edge, y + dy * 61, -side * 20, 2)
           ctx.fillRect(edge, y + dy * 61, -side * 2, -dy * 14)
         }
         for (const [dx, dy] of [[74, 44], [45, 54], [15, 56]]) {
-          glow(ctx, '#ff6121', x + side * dx, y - dy, 25, 52)
+          glow(ctx, accent, x + side * dx, y - dy, 25, 52)
         }
       }
     }
@@ -298,7 +304,7 @@ export class FlightView {
     ctx.clip()
     ctx.fillStyle = '#140f1cf2'
     ctx.fillRect(-w, -43, 2 * w, 86)
-    ctx.fillStyle = '#ff8043'
+    ctx.fillStyle = accent
     for (const side of [-1, 1]) {
       ctx.fillRect(-w, 42 * side, 2 * w, 1)
       for (let i = 0; i < 4; i++) {
@@ -313,9 +319,9 @@ export class FlightView {
         ctx.fill()
       }
     }
-    this.text('HOSTILE INBOUND', 0, -23, orange, 11)
+    this.text('HOSTILE INBOUND', 0, -23, accent, 11)
     this.text((stage?.boss ?? 'Dreadnought').toUpperCase(), 0, 9, white, 28)
-    this.text((stage?.special ?? 'Cannon barrage').toUpperCase(), 0, 31, orange, 12)
+    this.text((stage?.special ?? 'Cannon barrage').toUpperCase(), 0, 31, accent, 12)
     ctx.restore()
   }
 
@@ -383,12 +389,12 @@ export class FlightView {
       ctx.translate(Math.round(Math.sin(time * 154) * this.shake), Math.round(Math.cos(time * 95) * this.shake))
       this.shake *= Math.exp(-13 * dt)
     }
-    drawLandscape(ctx, game.scroll * vertical + (time - game.time) * 30, time, game.stage?.terrain)
+    const landmark = drawLandscape(ctx, game.scroll * vertical + (time - game.time) * 30, time, game.stage?.terrain)
     const entering = enemies.find(e => e.kind === 'boss' && e.age < 2.35)
     if (entering) this.arrival(entering, game.stage)
     ctx.globalAlpha = .38
     for (const e of enemies) {
-      if (e.kind !== 'turret') this.image(e.kind, e.x - 16, e.y + 43, '#010c22')
+      if (e.kind !== 'turret') this.image(e.kind, e.x - 16, e.y + 43, '#010c22', game.stage?.terrain)
     }
     if (game.hp > 0) this.image('jet', player.x - 24, player.y - 33, '#010c22')
     ctx.globalAlpha = 1
@@ -428,7 +434,7 @@ export class FlightView {
       this.image(e.kind, e.x, e.y, undefined, game.stage?.terrain)
       if (e.flash > 0) {
         ctx.globalAlpha = .6
-        this.image(e.kind, e.x, e.y, white)
+        this.image(e.kind, e.x, e.y, white, game.stage?.terrain)
         ctx.globalAlpha = 1
       }
       if (e.kind === 'heli') rotor(ctx, e.x, e.y, e.age * 20 + e.origin)
@@ -444,26 +450,43 @@ export class FlightView {
           }
           if (firingLances(e)) beamLine(ctx, x, y, x, VIEW, '#ffab18')
         }
+        if (firingLances(e)) {
+          glow(ctx, '#21dcff', e.x, e.y + 15, 22)
+        }
       } else if (e.windup > 0) {
         const charge = 1 - e.windup / volleyWarning
-        const seeker = e.kind === 'hunter'
-        const snap = seeker || e.kind === 'interceptor' || e.kind === 'heavy' || e.kind === 'boss'
-        const halo = seeker ? '#ff2480' : '#ff3d24'
+        const terrain = game.stage?.terrain
+        const theme = e.kind === 'hunter' ? { halo: '#ff3b5c', ring: '#ff96adcc', core: '#ffedf2', snap: true }
+          : e.kind === 'wing' ? { halo: '#b848ff', ring: '#e8a6ffcc', core: '#fbf0ff', snap: false }
+          : e.kind === 'heli' ? { halo: '#ff8e24', ring: '#ffd280cc', core: '#fff8dc', snap: false }
+          : e.kind === 'interceptor' ? { halo: '#ff9c1c', ring: '#ffd884cc', core: '#fffbe6', snap: true }
+          : e.kind === 'skimmer' ? { halo: '#1fb8ff', ring: '#88e8ffcc', core: '#ebfcff', snap: false }
+          : e.kind === 'turret' ? { halo: '#28c4ff', ring: '#8ee8ffcc', core: '#edfcff', snap: true }
+          : e.kind === 'heavy' ? { halo: '#ff2638', ring: '#ff8a8acc', core: '#ffecec', snap: true }
+          : e.kind === 'boss' && terrain === 'reef' ? { halo: '#10d8ff', ring: '#7ef6ffcc', core: '#e6feff', snap: true }
+          : e.kind === 'boss' && terrain === 'city' ? { halo: '#b248ff', ring: '#e49effcc', core: '#f8e8ff', snap: true }
+          : e.kind === 'boss' && terrain === 'lake' ? { halo: '#00ae82', ring: '#67ffcbcc', core: '#effff3', snap: true }
+          : e.kind === 'boss' && terrain === 'hills' ? { halo: '#ff9d1c', ring: '#ffd87acc', core: '#fff7db', snap: true }
+          : { halo: '#ff6a24', ring: '#ffc27abf', core: '#ffffdc', snap: e.kind === 'boss' }
         const size = 12 + Math.floor(16 * charge)
-        const guns = e.kind === 'boss' ? [-60, 0, 60] : e.kind === 'heli' ? [-16, 16] : [0]
+        const guns = e.kind === 'boss' ? [-60, 0, 60]
+          : e.kind === 'heli' ? [-16, 16]
+          : e.kind === 'wing' ? [-13, 13]
+          : e.kind === 'scout' ? [-6, 6]
+          : [0]
         for (const gun of guns) {
           const gx = e.x + gun * horizontal
-          const gy = e.y + (e.kind === 'boss' ? 36 : 10)
-          glow(ctx, halo, gx, gy, size)
-          if (snap && !reducedMotion.matches) {
-            ctx.strokeStyle = seeker ? '#ff82c4cc' : '#ffab66bf'
+          const gy = e.y + (e.kind === 'boss' ? (gun ? 31 : 48) : 10)
+          glow(ctx, theme.halo, gx, gy, size)
+          if (theme.snap && !reducedMotion.matches) {
+            ctx.strokeStyle = theme.ring
             ctx.lineWidth = 1.4
             ctx.beginPath()
             ctx.arc(gx, gy, 3.5 + 10 * (1 - charge), 0, Math.PI * 2)
             ctx.stroke()
           }
           const reach = 4 + 5 * charge
-          ctx.fillStyle = seeker ? '#ffe6f4' : '#ffffd4'
+          ctx.fillStyle = theme.core
           ctx.fillRect(gx - reach, gy - .9, reach * 2, 1.8)
           ctx.fillRect(gx - .9, gy - reach, 1.8, reach * 2)
           ctx.fillRect(gx - 2, gy - 2, 4, 4)
@@ -473,14 +496,22 @@ export class FlightView {
     for (const rail of game.rails) railBeam(ctx, rail, reducedMotion.matches)
     if (time - this.lastPuff >= .035) {
       for (const shot of game.shots) {
-        if (shot.kind === 'rocket' || shot.kind === 'salvo') this.smoke.push({ ...project(shot), age: 0 })
+        if (shot.kind === 'salvo') {
+          this.smoke.push({ ...project(shot), vx: 0, vy: 32, age: 0 })
+        } else if (shot.kind === 'swarm' || (shot.kind === 'orb' && (shot.guidance !== undefined || shot.weapon === 'dumbfire'))) {
+          const p = project(shot)
+          const speed = Math.hypot(shot.vx * horizontal, shot.vy * vertical) || 1
+          const nx = -shot.vx * horizontal / speed
+          const ny = -shot.vy * vertical / speed
+          this.smoke.push({ x: p.x + nx * 9, y: p.y + ny * 9, vx: nx * 24, vy: ny * 24, age: 0 })
+        }
       }
       this.lastPuff = time
     }
     for (const puff of this.smoke) {
       puff.age += dt
-      ctx.globalAlpha = Math.max(0, .45 - puff.age * 1.3)
-      glow(ctx, '#bdebf4', puff.x, puff.y + 8 + puff.age * 32, 11 + puff.age * 50)
+      ctx.globalAlpha = Math.max(0, .42 - puff.age * 1.25)
+      glow(ctx, '#c8e4ef', puff.x + puff.vx * puff.age, puff.y + 4 + puff.vy * puff.age, 10 + puff.age * 46)
     }
     this.smoke = this.smoke.filter(puff => puff.age < .35)
     ctx.globalAlpha = 1
@@ -549,46 +580,105 @@ export class FlightView {
       effect.life -= dt
     }
     this.effects = this.effects.filter(effect => effect.life > 0)
-    for (const core of game.cores) broadsideCore(ctx, core, reducedMotion.matches)
+    for (const drone of game.drones) {
+      ctx.save()
+      ctx.translate(drone.x * horizontal, drone.y * vertical)
+      ctx.rotate(drone.angle)
+      glow(ctx, '#36ffbb', 0, 12, 11, 22)
+      this.image('drone', 0, 0)
+      if (this.droneFlash > 0) glow(ctx, '#8affde', 0, -12, 13, 19)
+      ctx.restore()
+    }
+    this.droneFlash -= dt
+    swarmReticles(ctx, game.swarmLocks)
     for (const shot of game.shots) {
       if (shot.kind === 'orb') continue
       ctx.save()
       ctx.translate(shot.x * horizontal, shot.y * vertical)
       ctx.rotate(Math.atan2(shot.vx * horizontal, -shot.vy * vertical))
       if (shot.kind === 'slug') {
-        glow(ctx, shot.payload === 'broadside' ? '#ffb01c' : '#9deaff', 0, 0, 10, 13)
+        glow(ctx, '#9deaff', 0, 0, 10, 13)
         const tail = 13 + Math.abs(shot.vx) * .025
-        ctx.fillStyle = shot.payload === 'broadside' ? '#ffcc61ce' : '#b6f6ff99'
+        ctx.fillStyle = '#b6f6ff99'
         ctx.beginPath()
         ctx.moveTo(-1.25, 1)
         ctx.lineTo(0, tail)
         ctx.lineTo(1.25, 1)
         ctx.fill()
       }
-      if (shot.kind === 'rocket') plume(ctx, 0, 8, 13)
+      if (shot.kind === 'droneBolt') glow(ctx, '#29ffc1', 0, 2, 12, 23)
       if (shot.kind === 'salvo') glow(ctx, '#ff7514', 0, 9, 12, 21)
+      if (shot.kind === 'swarm') {
+        glow(ctx, '#36dfff', 0, 11, 12, 30)
+        glow(ctx, '#f3ffff', 0, 9, 5, 15)
+      }
       this.image(shot.kind, 0, 0)
       ctx.restore()
     }
     for (const shot of game.shots) {
       if (shot.kind !== 'orb') continue
       const { x, y } = project(shot)
-      if (shot.guidance !== undefined) {
+      const heading = Math.atan2(-shot.vx * horizontal, shot.vy * vertical)
+      if (shot.guidance !== undefined || shot.weapon === 'missile') {
         ctx.save()
         ctx.translate(x, y)
-        ctx.rotate(Math.atan2(-shot.vx * horizontal, shot.vy * vertical))
-        glow(ctx, '#ff2081', 0, 0, 21)
-        ctx.fillStyle = '#ff3b82'
+        ctx.rotate(heading)
+        glow(ctx, '#ff4d24', 0, -10, 14, 22)
+        this.image('seeker', 0, 0)
+        ctx.restore()
+      } else if (shot.weapon === 'dumbfire') {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(heading)
+        glow(ctx, '#ff7b1c', 0, -9, 12, 19)
+        this.image('dumbfire', 0, 0)
+        ctx.restore()
+      } else if (shot.weapon === 'bullet') {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(heading)
+        glow(ctx, '#ff9e2c', 0, 0, 9, 13)
+        ctx.fillStyle = '#ffd06880'
         ctx.beginPath()
-        ctx.moveTo(0, 10)
-        ctx.lineTo(-7, -7)
-        ctx.lineTo(0, -4)
-        ctx.lineTo(7, -7)
+        ctx.moveTo(-1, 0)
+        ctx.lineTo(0, -9)
+        ctx.lineTo(1, 0)
         ctx.fill()
-        ctx.fillStyle = '#fff5ee'
-        ctx.fillRect(-2, -4, 4, 9)
-        ctx.fillStyle = shot.guidance ? '#ffb4db' : '#ff547a'
-        ctx.fillRect(-1, -14, 2, 9)
+        this.image('bullet', 0, 0)
+        ctx.restore()
+      } else if (shot.weapon === 'sabot') {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(heading)
+        glow(ctx, '#ff851f', 0, -2, 13, 24)
+        ctx.fillStyle = '#ffbc5e99'
+        ctx.beginPath()
+        ctx.moveTo(-1.4, 2)
+        ctx.lineTo(0, -18)
+        ctx.lineTo(1.4, 2)
+        ctx.fill()
+        this.image('sabot', 0, 0)
+        ctx.restore()
+      } else if (shot.weapon === 'energy') {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(heading)
+        glow(ctx, '#b83dff', 0, 2, 22, 26)
+        this.image('energy', 0, 0)
+        ctx.restore()
+      } else if (shot.weapon === 'plasma') {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(heading)
+        glow(ctx, '#ff2638', 0, 2, 26)
+        this.image('plasma', 0, 0)
+        ctx.restore()
+      } else if (shot.weapon === 'pulse') {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(heading)
+        glow(ctx, '#1cc4ff', 0, 0, 24, 18)
+        this.image('pulse', 0, 0)
         ctx.restore()
       } else {
         glow(ctx, '#ff2e24', x, y, 20)
@@ -607,7 +697,7 @@ export class FlightView {
       this.pickupNotice.life -= dt
       if (this.pickupNotice.life <= 0) this.pickupNotice = undefined
     }
-    this.hud(game)
+    this.hud(game, landmark)
     ctx.restore()
   }
 
@@ -643,7 +733,7 @@ export class FlightView {
     ctx.restore()
   }
 
-  private hud(game: Combat) {
+  private hud(game: Combat, landmark?: string) {
     const ctx = this.ctx
     const boss = game.enemies.find(e => e.kind === 'boss')
     ctx.fillStyle = '#030609'
@@ -671,9 +761,10 @@ export class FlightView {
     const score = String(game.credits).padStart(7, '0') + ' CR'
     this.text(score, 62, 19, '#ff962e', 18)
     ctx.fillStyle = '#041124df'
-    ctx.fillRect(WIDTH - 98, 3, 94, game.reserve ? 40 : 22)
+    ctx.fillRect(WIDTH - 98, 3, 94, 22 + 18 * (Number(!!game.reserve) + Number(game.repair)))
     this.text('HULL ' + game.hp, WIDTH - 51, 19, game.hp <= 30 ? orange : '#6fffc2', 14)
     if (game.reserve) this.text('ARMOR ' + game.reserve, WIDTH - 51, 37, cyan, 14)
+    if (game.repair) this.text('KIT +25', WIDTH - 51, game.reserve ? 55 : 37, '#6fffc2', 14)
     if (this.pickupNotice) {
       const player = project(game.player)
       const x = Math.max(50, Math.min(WIDTH - 50, Math.round(player.x)))
@@ -702,24 +793,17 @@ export class FlightView {
         this.text('+' + this.wreck.credits + ' CR', 300, 247, gold, 14)
       }
     } else if (game.time < 2.25 && !game.well) {
-      const tip = game.stage?.loan === game.loadout ? {
-        broadside: 'Broadside · Aim for the middle of a formation',
-        eclipse: 'Eclipse · Hold to catch shots, release at three arcs',
-        tracker: 'Tracking laser · Keep enemies ahead to lock on',
-      }[game.loadout] : undefined
       ctx.fillStyle = '#041124c9'
-      ctx.fillRect(0, 172, WIDTH, tip ? 90 : 65)
+      ctx.fillRect(0, 172, WIDTH, 65)
       const index = game.stage ? stages.indexOf(game.stage) + 1 : 1
       this.text('MISSION 0' + index, WIDTH / 2, 194, orange, 13)
       this.text((game.stage?.place ?? 'Breakwater').toUpperCase(), WIDTH / 2, 223, white, 24)
-      if (tip) this.text(tip, WIDTH / 2, 247, cyan, 14)
-    } else if (game.stage && !boss) {
-      const row = landmarkPosition(game.stage, game.scroll * vertical)
-      if (row > 90 && row < 285) {
-        ctx.fillStyle = '#041124df'
-        ctx.fillRect(WIDTH / 2 - 99, 4, 198, 21)
-        this.text(game.stage.landmark.toUpperCase(), WIDTH / 2, 19, cyan, 13)
-      }
+    } else if (landmark && !boss) {
+      const width = Math.max(168, landmark.length * 8 + 26)
+      const center = game.lives ? 344 : WIDTH / 2
+      ctx.fillStyle = '#041124df'
+      ctx.fillRect(center - width / 2, 4, width, 21)
+      this.text(landmark.toUpperCase(), center, 19, cyan, 13)
     }
   }
 }

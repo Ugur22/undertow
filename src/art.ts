@@ -1,6 +1,10 @@
 import type { Stage } from './campaign'
 import type { Loadout } from './combat'
-export type Sprite = 'jet' | 'scout' | 'wing' | 'heavy' | 'heli' | 'interceptor' | 'skimmer' | 'hunter' | 'lancer' | 'turret' | 'boss' | 'slug' | 'spread' | 'rocket' | 'salvo' | 'orb' | 'repair' | 'bomb' | 'warhead' | 'life'
+export type Sprite =
+  | 'jet' | 'scout' | 'wing' | 'heavy' | 'heli' | 'interceptor' | 'skimmer' | 'hunter' | 'lancer' | 'turret' | 'boss'
+  | 'slug' | 'spread' | 'salvo' | 'swarm' | 'orb' | 'drone' | 'droneBolt'
+  | 'bullet' | 'sabot' | 'energy' | 'dumbfire' | 'seeker' | 'plasma' | 'pulse'
+  | 'repair' | 'bomb' | 'warhead' | 'life'
 
 const ink = 0x081322, shadow = 0x142137, navy = 0x22334b, steel = 0x405570
 const slate = 0x66839c, blue = 0x97b5c9, silver = 0xc3dce4, pearl = 0xe9f7f4, white = 0xffffff
@@ -498,15 +502,301 @@ function turret({ box: b, line: l, poly: p }: Pen) {
   b(fire, 14, 36, 4, 1)
 }
 
-const liveries = {
-  strait: [0x47617a, 0x15233c, 0xd31535, 0x800e2b],
-  valley: [0x404552, 0x211c29, 0xd98a2c, 0x8e4727],
-  reef: [0x4a6781, 0x122135, 0x13b9c9, 0x145581],
-  dunes: [0x63433c, 0x311c27, 0xe7be85, 0x9f4d2a],
-  city: [0x352651, 0x100c27, 0x9c5eff, 0x522092],
+function bossGatekeeper({ box: b, line: l, poly: p }: Pen) {
+  const hull = 0x47617a, dark = 0x15233c, crimson = 0xd31535, claret = 0x800e2b
+  // Forward-swept inverted-gull naval wings
+  p(ink, 94, 22, 60, 34, 22, 18, 2, 22, 1, 52, 16, 62, 32, 54, 58, 72, 94, 82)
+  p(hull, 94, 24, 60, 36, 23, 20, 4, 24, 3, 50, 16, 59, 33, 52, 58, 70, 94, 80)
+  p(dark, 58, 42, 22, 26, 4, 34, 4, 49, 16, 57, 34, 50, 58, 67)
+  p(crimson, 54, 35, 23, 21, 5, 25, 5, 36, 24, 31, 52, 46)
+  l(silver, 5, 25, 23, 21)
+  l(fire, 23, 21, 54, 35)
+  // Wingtip stabilizer spears
+  b(ink, 1, 16, 5, 42)
+  b(slate, 2, 18, 3, 30)
+  b(crimson, 2, 48, 3, 8)
+  b(lemon, 3, 17, 1, 4)
+  // Twin naval engine & rail-capacitor booms (aligned with x=35, y=88 wing gun)
+  for (const [x, y] of [[31, 10], [56, 6]]) {
+    b(ink, x, y, 13, 16)
+    b(claret, x + 1, y + 1, 11, 7)
+    b(fire, x + 2, y, 9, 4)
+    b(lemon, x + 4, y, 5, 3)
+  }
+  p(ink, 26, 22, 44, 22, 46, 86, 41, 94, 29, 94, 25, 84)
+  p(hull, 27, 24, 43, 24, 45, 84, 40, 92, 30, 92, 26, 83)
+  p(dark, 29, 28, 41, 28, 42, 78, 29, 78)
+  p(crimson, 28, 34, 35, 30, 36, 72, 28, 70)
+  for (let i = 0; i < 5; i++) b(slate, 30, 36 + i * 7, 10, 2)
+  b(ink, 31, 82, 9, 12)
+  b(fire, 33, 87, 5, 5)
+  b(lemon, 34, 89, 3, 3)
+  // Inner hull & armored bridge
+  p(ink, 94, 10, 72, 12, 60, 28, 58, 72, 74, 92, 83, 114, 94, 117)
+  p(hull, 94, 12, 73, 14, 62, 30, 60, 71, 75, 90, 85, 112, 94, 115)
+  p(slate, 74, 15, 63, 31, 62, 58, 72, 48, 78, 20)
+  p(claret, 94, 20, 78, 22, 71, 38, 71, 72, 84, 88, 94, 92)
+  p(crimson, 94, 22, 80, 24, 73, 40, 74, 68, 94, 82)
+  // Bridge canopy
+  p(ink, 94, 42, 80, 40, 75, 50, 78, 63, 94, 68)
+  p(azure, 94, 45, 82, 43, 78, 51, 81, 60, 94, 64)
+  l(ice, 82, 44, 94, 46)
+  // Prominent centerline spinal railgun barrel with red-hot coils
+  b(ink, 84, 68, 11, 48)
+  b(dark, 86, 70, 9, 44)
+  b(slate, 87, 70, 3, 40)
+  for (const y of [74, 82, 90, 98]) {
+    b(crimson, 88, y, 7, 4)
+    b(fire, 90, y + 1, 5, 2)
+    b(lemon, 92, y + 1, 3, 1)
+  }
+  b(crimson, 88, 106, 7, 7)
+  b(fire, 90, 109, 5, 5)
+  b(lemon, 92, 111, 3, 3)
 }
-function boss({ box: b, line: l, poly: p }: Pen, terrain?: Stage['terrain']) {
-  const [graphite, carbon, crimson, claret] = terrain ? liveries[terrain] : [0x343243, 0x151420, 0xd31535, 0x800e2b]
+
+function bossKestrel({ box: b, line: l, poly: p }: Pen) {
+  const basalt = 0x434857, night = 0x1e1b28, copper = 0xd98a2c, rustAmber = 0x8e4727
+  // High-aspect cranked-arrow raptor wings with swept wingtip talons
+  p(ink, 94, 24, 68, 18, 34, 28, 6, 48, 1, 78, 10, 84, 18, 64, 46, 58, 66, 72, 94, 102)
+  p(basalt, 94, 26, 68, 20, 35, 30, 8, 50, 3, 76, 9, 80, 17, 62, 47, 56, 67, 70, 94, 100)
+  p(night, 62, 34, 34, 40, 9, 56, 5, 74, 16, 59, 48, 53, 64, 65)
+  p(rustAmber, 58, 25, 34, 31, 9, 50, 15, 54, 39, 43, 58, 42)
+  p(copper, 56, 24, 35, 30, 11, 49, 16, 51, 40, 40, 56, 38)
+  l(gold, 11, 49, 35, 30)
+  l(lemon, 35, 30, 56, 24)
+  // Under-wing external seeker missile pods (4 visible missiles per wing)
+  for (const [mx, my, len] of [[15, 54, 20], [23, 50, 22], [33, 62, 28], [43, 58, 26]]) {
+    b(ink, mx - 1, my, 6, len)
+    b(silver, mx, my + 2, 4, len - 5)
+    b(white, mx + 1, my + 3, 1, len - 8)
+    b(fire, mx, my + len - 4, 4, 4)
+    b(gold, mx + 1, my + len - 2, 2, 2)
+    b(orange, mx, my - 1, 4, 3)
+  }
+  // Twin raptor turbofan exhausts
+  for (const [x, y] of [[50, 6], [74, 2]]) {
+    b(ink, x, y, 14, 16)
+    b(rustAmber, x + 1, y + 1, 12, 7)
+    b(orange, x + 2, y, 10, 4)
+    b(lemon, x + 4, y, 6, 3)
+    b(basalt, x, y + 8, 14, 8)
+  }
+  // Forward-jutting talon canards
+  p(ink, 76, 64, 54, 76, 50, 89, 64, 85, 76, 84)
+  p(copper, 76, 66, 56, 77, 53, 86, 65, 82, 76, 81)
+  l(gold, 56, 77, 75, 67)
+  // Sleek predator fuselage & sharp raptor beak
+  p(ink, 94, 10, 78, 12, 68, 30, 67, 68, 77, 92, 88, 111, 94, 116)
+  p(basalt, 94, 12, 79, 14, 70, 31, 69, 67, 79, 90, 89, 109, 94, 114)
+  p(slate, 80, 15, 71, 32, 70, 58, 77, 50, 84, 20)
+  p(night, 94, 20, 83, 24, 75, 42, 76, 76, 88, 98, 94, 108)
+  p(copper, 94, 24, 84, 28, 78, 46, 81, 74, 94, 90)
+  for (let i = 0; i < 4; i++) l(ink, 80, 36 + i * 4, 94, 32 + i * 4)
+  // Golden raptor eye canopy
+  p(ink, 94, 54, 82, 50, 77, 60, 81, 75, 90, 86, 94, 88)
+  p(rustAmber, 94, 57, 84, 54, 80, 61, 84, 73, 94, 83)
+  p(gold, 94, 60, 86, 58, 84, 66, 90, 75, 94, 77)
+  p(lemon, 94, 63, 88, 62, 90, 69, 94, 71)
+  // Beak sensor tip
+  p(gold, 94, 96, 89, 102, 92, 113, 94, 115)
+  b(white, 93, 108, 2, 4)
+}
+
+function bossRiptide({ box: b, line: l, poly: p }: Pen) {
+  const pelagic = 0x466680, abyss = 0x112136, teal = 0x13b9c9, ocean = 0x135682
+  // Wide curved manta-ray hydro-wing
+  p(ink, 94, 16, 62, 14, 26, 26, 5, 44, 1, 66, 11, 74, 26, 62, 48, 70, 68, 62, 94, 76)
+  p(pelagic, 94, 18, 62, 16, 27, 28, 7, 46, 3, 64, 11, 71, 26, 59, 48, 67, 68, 60, 94, 74)
+  p(abyss, 60, 28, 28, 36, 8, 52, 5, 63, 12, 68, 26, 57, 56, 63)
+  p(ocean, 56, 22, 28, 30, 8, 47, 22, 51, 48, 44)
+  p(teal, 52, 24, 28, 32, 10, 46, 21, 48, 46, 39)
+  l(cyan, 10, 46, 28, 32)
+  l(ice, 28, 32, 52, 24)
+  // Bioluminescent gill vents along manta wing
+  for (let i = 0; i < 4; i++) {
+    l(cyan, 16 + i * 5, 51 - i * 2, 22 + i * 5, 44 - i * 2)
+    b(ice, 17 + i * 5, 49 - i * 2, 2, 1)
+  }
+  // Rear hydro-jet thrusters
+  for (const [x, y] of [[34, 10], [64, 4], [81, 2]]) {
+    b(ink, x, y, 12, 14)
+    b(ocean, x + 1, y + 1, 10, 6)
+    b(cyan, x + 2, y, 8, 4)
+    b(ice, x + 4, y, 4, 3)
+  }
+  // Twin long forward split-rail pincer prongs (aligned with x=35, y=90 wing rails!)
+  p(ink, 27, 30, 45, 26, 47, 78, 41, 103, 32, 103, 27, 82)
+  p(pelagic, 28, 32, 44, 28, 45, 77, 40, 101, 33, 101, 28, 81)
+  p(abyss, 30, 36, 42, 34, 43, 76, 39, 97, 34, 97, 30, 78)
+  p(teal, 31, 40, 38, 38, 38, 88, 32, 86)
+  b(cyan, 34, 52, 4, 38)
+  b(ice, 35, 64, 2, 32)
+  b(white, 35, 94, 3, 5)
+  // Central manta cephalic dome & recessed vortex core
+  p(ink, 94, 12, 72, 14, 62, 32, 62, 66, 74, 88, 84, 104, 94, 108)
+  p(pelagic, 94, 14, 73, 16, 64, 33, 64, 65, 75, 86, 85, 102, 94, 106)
+  p(slate, 75, 17, 66, 34, 66, 56, 74, 48, 82, 20)
+  p(abyss, 94, 22, 78, 25, 70, 42, 72, 72, 84, 94, 94, 102)
+  p(ocean, 94, 26, 80, 30, 74, 46, 76, 70, 88, 88, 94, 94)
+  p(teal, 94, 30, 82, 34, 77, 50, 82, 68, 94, 80)
+  // Glowing cyan hydro-reactor dome
+  p(ink, 94, 48, 81, 46, 75, 56, 79, 72, 88, 82, 94, 84)
+  p(ocean, 94, 51, 83, 49, 78, 57, 81, 70, 94, 80)
+  p(cyan, 94, 55, 85, 54, 82, 62, 88, 72, 94, 75)
+  p(ice, 94, 59, 88, 58, 87, 64, 94, 69)
+  b(cyan, 90, 94, 5, 8)
+  b(ice, 92, 97, 3, 5)
+}
+
+function bossSandstorm({ box: b, line: l, poly: p }: Pen) {
+  const sandstone = 0x765142, umber = 0x331d24, sand = 0xe7be85, terra = 0xa85228
+  // Brutalist armored flying siege fortress / heavy rectangular-wedge bastion
+  p(ink, 94, 14, 58, 14, 14, 22, 2, 32, 2, 68, 12, 76, 56, 78, 72, 88, 94, 94)
+  p(sandstone, 94, 16, 58, 16, 15, 24, 4, 33, 4, 66, 13, 74, 56, 76, 73, 86, 94, 92)
+  p(umber, 58, 28, 14, 32, 5, 42, 5, 65, 14, 72, 56, 73)
+  p(terra, 54, 20, 16, 26, 6, 35, 6, 52, 24, 52, 54, 46)
+  p(sand, 50, 22, 17, 27, 7, 36, 7, 45, 24, 44, 48, 38)
+  l(lemon, 7, 35, 17, 27)
+  // Reactive desert armor blocks & heat louvers on outer bastion
+  for (const x of [8, 16]) {
+    b(ink, x, 50, 6, 18)
+    b(sandstone, x + 1, 51, 4, 15)
+    b(gold, x + 1, 64, 4, 2)
+  }
+  for (let i = 0; i < 6; i++) {
+    b(ink, 46, 32 + i * 6, 12, 3)
+    b(i % 2 ? orange : terra, 47, 33 + i * 6, 10, 1)
+  }
+  // Quad heavy siege thruster banks
+  for (const [x, y] of [[18, 10], [34, 6], [56, 3], [76, 1]]) {
+    b(ink, x, y, 13, 15)
+    b(terra, x + 1, y + 1, 11, 7)
+    b(fire, x + 2, y, 9, 4)
+    b(lemon, x + 4, y, 5, 3)
+    b(umber, x + 1, y + 9, 11, 5)
+  }
+  // Heavy Wing Turret Casemate #1 / #3 (centered at x=35, y=88)
+  p(ink, 23, 28, 47, 28, 49, 80, 43, 96, 27, 96, 22, 80)
+  p(sandstone, 25, 30, 45, 30, 47, 79, 42, 94, 28, 94, 24, 79)
+  p(terra, 27, 34, 43, 34, 44, 74, 27, 74)
+  p(sand, 28, 36, 37, 36, 36, 68, 28, 68)
+  for (let i = 0; i < 4; i++) b(umber, 29, 40 + i * 7, 12, 3)
+  b(ink, 29, 76, 13, 19)
+  b(umber, 30, 77, 11, 16)
+  b(fire, 31, 84, 9, 7)
+  b(gold, 32, 87, 7, 5)
+  b(lemon, 34, 89, 3, 3)
+  // Massive Central Casemate Bunker #2 (nose rail turret at x=94, y=112)
+  p(ink, 94, 12, 70, 14, 62, 28, 62, 82, 74, 104, 84, 116, 94, 117)
+  p(sandstone, 94, 14, 71, 16, 64, 30, 64, 80, 76, 102, 85, 114, 94, 115)
+  p(umber, 94, 20, 75, 22, 68, 36, 68, 78, 79, 98, 94, 108)
+  p(terra, 94, 24, 78, 26, 72, 40, 72, 74, 84, 90, 94, 96)
+  p(sand, 94, 26, 80, 28, 74, 42, 75, 64, 94, 74)
+  // Armored slit visor
+  b(ink, 74, 48, 21, 12)
+  b(fire, 76, 51, 19, 6)
+  b(gold, 80, 52, 15, 4)
+  b(lemon, 86, 53, 9, 2)
+  // Nose thermal siege cannon
+  b(ink, 83, 86, 12, 29)
+  b(umber, 85, 88, 10, 25)
+  for (const y of [91, 97, 103]) b(sand, 86, y, 9, 2)
+  b(fire, 87, 107, 8, 6)
+  b(gold, 89, 109, 6, 4)
+  b(white, 91, 111, 4, 2)
+}
+
+function bossNightfall({ box: b, line: l, poly: p }: Pen) {
+  const obsidian = 0x2d2147, voidInk = 0x100b24, amethyst = 0x9c5eff, royal = 0x532094, neon = 0xdf9eff
+  // Faceted W-wing stealth command mothership with serrated bat-wing trailing edge
+  p(ink, 94, 20, 70, 8, 42, 24, 12, 14, 1, 48, 2, 82, 15, 66, 32, 88, 52, 68, 68, 84, 94, 68)
+  p(obsidian, 94, 22, 70, 10, 42, 26, 13, 17, 3, 49, 4, 77, 15, 63, 32, 84, 52, 65, 68, 81, 94, 66)
+  p(voidInk, 64, 28, 42, 34, 14, 26, 5, 52, 5, 73, 15, 60, 32, 80, 52, 62)
+  // Stealth edge-lit neon violet facets
+  p(royal, 42, 27, 14, 19, 5, 49, 16, 53, 38, 44)
+  l(amethyst, 4, 49, 13, 18)
+  l(neon, 13, 18, 42, 27)
+  l(amethyst, 42, 27, 70, 11)
+  l(cyan, 5, 72, 15, 60)
+  l(amethyst, 15, 60, 32, 80)
+  // Recessed autonomous drone & wing-rail bays (aligned at x=35, y=88)
+  for (const [x, y] of [[32, 8], [64, 2]]) {
+    b(ink, x, y, 13, 14)
+    b(royal, x + 1, y + 1, 11, 7)
+    b(amethyst, x + 2, y, 9, 4)
+    b(cyan, x + 4, y, 5, 3)
+  }
+  p(ink, 26, 34, 44, 30, 45, 84, 37, 98, 30, 98, 25, 80)
+  p(voidInk, 28, 36, 42, 32, 43, 83, 36, 95, 31, 95, 27, 79)
+  p(royal, 30, 40, 40, 38, 40, 80, 30, 78)
+  b(amethyst, 33, 44, 5, 42)
+  b(neon, 34, 56, 3, 34)
+  b(cyan, 34, 88, 3, 5)
+  // Split forward stealth mandibles + recessed AI command core
+  p(ink, 94, 12, 74, 12, 62, 32, 60, 74, 73, 108, 81, 116, 87, 98, 94, 114)
+  p(obsidian, 94, 14, 75, 14, 64, 33, 62, 73, 74, 106, 80, 113, 86, 95, 94, 111)
+  p(voidInk, 94, 18, 78, 20, 67, 38, 66, 72, 75, 102, 80, 109, 86, 90, 94, 106)
+  p(royal, 94, 22, 80, 24, 70, 42, 70, 72, 78, 98, 84, 84, 94, 96)
+  l(amethyst, 75, 15, 64, 33)
+  l(neon, 66, 72, 75, 104)
+  // Cybernetic AI diamond core & telemetry nodes
+  p(ink, 94, 42, 81, 48, 75, 62, 82, 78, 94, 86)
+  p(royal, 94, 45, 83, 50, 78, 62, 84, 75, 94, 82)
+  p(amethyst, 94, 49, 86, 54, 82, 62, 87, 71, 94, 77)
+  p(neon, 94, 54, 89, 58, 87, 63, 94, 71)
+  b(cyan, 91, 60, 4, 5)
+  b(white, 93, 61, 2, 3)
+  for (const y of [30, 36]) b(cyan, 88, y, 4, 2)
+  // Nose pulse emitter
+  b(amethyst, 90, 100, 5, 10)
+  b(neon, 92, 104, 3, 7)
+  b(white, 93, 108, 2, 3)
+}
+
+function bossEcho({ box: b, line: l, poly: p }: Pen) {
+  const jade = 0x23f5aa, pine = 0x096457, mint = 0xcaffda
+  p(ink, 94, 24, 58, 38, 15, 6, 2, 20, 6, 67, 32, 99, 73, 72, 94, 100)
+  p(steel, 94, 29, 58, 42, 16, 10, 5, 21, 10, 65, 33, 94, 73, 68, 94, 95)
+  p(silver, 10, 23, 16, 11, 55, 42, 28, 38, 17, 58)
+  p(navy, 8, 24, 28, 40, 56, 44, 75, 58, 35, 91, 13, 61)
+  p(pine, 11, 35, 19, 42, 25, 70, 14, 58)
+  l(jade, 11, 35, 15, 59)
+  for (const x of [30, 66]) {
+    b(ink, x, 6, 14, 28)
+    b(pine, x + 2, 7, 10, 22)
+    b(jade, x + 3, 5, 8, 10)
+    b(mint, x + 5, 3, 4, 7)
+  }
+  p(ink, 25, 27, 38, 19, 49, 37, 45, 80, 36, 102, 27, 80)
+  p(blue, 28, 29, 37, 23, 46, 37, 42, 73, 30, 77)
+  p(pine, 32, 33, 38, 27, 42, 40, 38, 78, 33, 84)
+  for (let i = 0; i < 5; i++) b(i % 2 ? jade : navy, 31, 40 + i * 6, 11, 3)
+  b(jade, 33, 76, 6, 17)
+  b(white, 35, 82, 2, 12)
+  p(ink, 94, 0, 76, 18, 54, 53, 67, 87, 94, 116)
+  p(silver, 94, 6, 78, 22, 58, 54, 72, 85, 94, 110)
+  p(steel, 94, 16, 64, 54, 74, 81, 94, 108)
+  p(navy, 94, 18, 69, 54, 82, 86, 94, 106)
+  p(pine, 94, 26, 73, 54, 94, 88)
+  p(jade, 94, 36, 78, 54, 94, 77)
+  p(ink, 94, 41, 83, 54, 94, 71)
+  p(mint, 94, 48, 89, 54, 94, 62)
+  b(jade, 91, 88, 4, 22)
+  b(white, 93, 98, 2, 13)
+}
+
+function boss(pen: Pen, terrain?: Stage['terrain']) {
+  switch (terrain) {
+    case 'strait': return bossGatekeeper(pen)
+    case 'valley': return bossKestrel(pen)
+    case 'reef': return bossRiptide(pen)
+    case 'hills': return bossSandstorm(pen)
+    case 'city': return bossNightfall(pen)
+    case 'lake': return bossEcho(pen)
+  }
+  const { box: b, line: l, poly: p } = pen
+  const [graphite, carbon, crimson, claret] = [0x343243, 0x151420, 0xd31535, 0x800e2b]
   p(ink, 94, 18, 59, 12, 7, 35, 1, 57, 1, 72, 19, 63, 49, 80, 74, 89, 94, 109)
   p(graphite, 94, 18, 58, 14, 8, 36, 2, 58, 2, 69, 18, 60, 55, 80, 72, 82, 94, 107)
   p(carbon, 54, 30, 6, 45, 2, 62, 18, 57, 54, 75)
@@ -619,6 +909,26 @@ export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElem
     case 'lancer': return paint(name, 72, 58, lancer)
     case 'turret': return paint(name, 40, 40, turret)
     case 'boss': return paint(name + (terrain ?? ''), 190, 118, pen => boss(pen, terrain))
+    case 'drone': return paint(name, 22, 24, ({ poly: p, box: b, line: l }) => {
+      p(ink, 1, 16, 5, 6, 9, 8, 10, 20, 2, 22)
+      p(steel, 1, 16, 5, 7, 9, 9, 7, 18, 2, 20)
+      l(silver, 2, 15, 5, 8)
+      b(orange, 3, 13, 3, 2)
+      b(0x54ffd1, 3, 18, 3, 2)
+      b(steel, 9, 1, 2, 8)
+      b(ice, 10, 0, 1, 4)
+      p(silver, 6, 10, 8, 5, 10, 4, 10, 20, 7, 18)
+      p(navy, 7, 12, 9, 6, 10, 6, 10, 19, 8, 17)
+      b(ink, 8, 9, 3, 6)
+      b(0x54ffd1, 8, 10, 3, 3)
+      b(white, 10, 10, 1, 2)
+      b(steel, 8, 18, 3, 3)
+      b(0x54ffd1, 9, 21, 2, 2)
+    })
+    case 'droneBolt': return paint(name, 4, 12, ({ box: b }) => {
+      b(0x2ef1ac, 0, 1, 2, 7)
+      b(ice, 1, 0, 1, 11)
+    })
     case 'slug': return illustration(name, 4, 6, ctx => {
       ctx.fillStyle = '#ffffff'
       ctx.beginPath()
@@ -650,6 +960,15 @@ export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElem
       b(lemon, 13, 17, 2, 2)
       l(navy, 9, 28, 14, 29)
     })
+    case 'swarm': return paint(name, 8, 16, ({ box: b, poly: p }) => {
+      p(azure, 0, 14, 0, 11, 3, 7, 3, 13)
+      b(silver, 2, 3, 2, 10)
+      b(white, 3, 4, 1, 7)
+      b(gold, 2, 2, 2, 3)
+      b(lemon, 3, 0, 1, 3)
+      b(deep, 2, 9, 2, 2)
+      b(cyan, 2, 13, 2, 2)
+    })
     case 'salvo': return paint(name, 8, 24, ({ box: b, poly: p }) => {
       p(steel, 1, 17, 1, 13, 3, 10, 3, 17)
       b(orange, 2, 16, 2, 5)
@@ -659,16 +978,6 @@ export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElem
       b(orange, 2, 3, 2, 4)
       b(gold, 3, 1, 1, 4)
       b(navy, 2, 10, 2, 2)
-    })
-    case 'rocket': return paint(name, 10, 28, ({ box: b, poly: p }) => {
-      b(azure, 3, 18, 2, 6)
-      b(cyan, 4, 20, 1, 8)
-      b(white, 4, 19, 1, 5)
-      p(steel, 1, 19, 1, 15, 4, 11, 4, 18)
-      b(pearl, 3, 5, 2, 12)
-      b(fire, 3, 4, 2, 4)
-      b(orange, 4, 1, 1, 4)
-      b(orange, 3, 13, 2, 2)
     })
     case 'orb': return illustration(name, 10, 10, ctx => {
       ctx.fillStyle = '#1d0411'
@@ -684,6 +993,168 @@ export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElem
       ctx.beginPath()
       ctx.arc(5, 5, 3.7, 0, 2 * Math.PI)
       ctx.fill()
+    })
+    case 'bullet': return illustration(name, 5, 11, ctx => {
+      // Compact shaded 20mm brass machine-gun round (nose-down at +Y)
+      ctx.fillStyle = '#240d04'
+      ctx.beginPath()
+      ctx.ellipse(2.5, 6, 1.95, 4.4, 0, 0, Math.PI * 2)
+      ctx.fill()
+      const brass = ctx.createLinearGradient(1, 2, 4, 10)
+      brass.addColorStop(0, '#fff4ad')
+      brass.addColorStop(.4, '#ffc238')
+      brass.addColorStop(.8, '#d96514')
+      brass.addColorStop(1, '#6e2208')
+      ctx.fillStyle = brass
+      ctx.beginPath()
+      ctx.ellipse(2.5, 6.1, 1.4, 3.7, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.ellipse(2.2, 6.8, .7, 2.1, 0, 0, Math.PI * 2)
+      ctx.fill()
+    })
+    case 'sabot': return paint(name, 7, 22, ({ box: b, poly: p }) => {
+      // Long 3D-shaded HVAP armor-piercing sabot dart for Interceptors (nose-down at +Y)
+      b(orange, 3, 1, 1, 4)
+      b(gold, 3, 4, 1, 4)
+      p(slate, 1, 8, 3, 10, 3, 13, 1, 11)
+      p(navy, 5, 8, 4, 10, 4, 13, 5, 11)
+      b(silver, 2, 9, 1, 8)
+      b(white, 3, 7, 1, 12)
+      b(steel, 4, 9, 1, 8)
+      b(fire, 2, 16, 1, 3)
+      b(rust, 4, 16, 1, 3)
+      b(lemon, 3, 17, 1, 4)
+    }, false)
+    case 'energy': return illustration(name, 10, 20, ctx => {
+      // Shaded futuristic violet-magenta blaster bolt for Wing spaceships (nose-down at +Y)
+      const wake = ctx.createLinearGradient(5, 1, 5, 17)
+      wake.addColorStop(0, '#3b0a6e00')
+      wake.addColorStop(.45, '#8f2bff99')
+      wake.addColorStop(1, '#e46bffdd')
+      ctx.fillStyle = wake
+      ctx.beginPath()
+      ctx.moveTo(2.4, 13)
+      ctx.quadraticCurveTo(5, .8, 7.6, 13)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.fillStyle = '#1f053b'
+      ctx.beginPath()
+      ctx.ellipse(5, 12.8, 3.3, 5.8, 0, 0, Math.PI * 2)
+      ctx.fill()
+
+      const core = ctx.createLinearGradient(2.2, 8, 7.8, 17)
+      core.addColorStop(0, '#ffffff')
+      core.addColorStop(.32, '#f7b8ff')
+      core.addColorStop(.68, '#b83dff')
+      core.addColorStop(1, '#58109c')
+      ctx.fillStyle = core
+      ctx.beginPath()
+      ctx.ellipse(5, 12.8, 2.5, 4.9, 0, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.ellipse(4.5, 13.5, 1.1, 3.1, 0, 0, Math.PI * 2)
+      ctx.fill()
+    })
+    case 'dumbfire': return paint(name, 8, 23, ({ box: b, poly: p }) => {
+      // Left-lit 3D shaded military Hydra pod rocket for Helicopters (nose-down at +Y)
+      const oliveDrab = 0x5c6b3c, darkOlive = 0x2f381e, khaki = 0x9fb06a
+      b(lemon, 3, 1, 2, 2)
+      b(fire, 3, 3, 2, 3)
+      p(slate, 1, 5, 3, 8, 3, 11, 1, 9)
+      p(navy, 6, 5, 5, 8, 5, 11, 6, 9)
+      b(khaki, 2, 6, 1, 10)
+      b(pearl, 3, 6, 1, 9)
+      b(oliveDrab, 4, 6, 1, 10)
+      b(darkOlive, 5, 6, 1, 10)
+      b(gold, 2, 14, 4, 2)
+      b(ink, 2, 12, 4, 1)
+      b(fire, 2, 16, 2, 3)
+      b(red, 4, 16, 1, 3)
+      b(rust, 5, 16, 1, 2)
+      b(lemon, 3, 17, 1, 3)
+      b(red, 3, 19, 2, 2)
+    }, false)
+    case 'seeker': return paint(name, 10, 26, ({ box: b, poly: p }) => {
+      // Left-lit 3D cylindrical AIM guided air-to-air missile (nose-down at +Y)
+      b(lemon, 4, 1, 2, 3)
+      b(orange, 4, 3, 2, 3)
+      p(slate, 1, 5, 3, 9, 3, 13, 1, 10)
+      p(navy, 8, 5, 7, 9, 7, 13, 8, 10)
+      p(slate, 2, 15, 3, 16, 3, 19, 2, 18)
+      p(navy, 7, 15, 6, 16, 6, 19, 7, 18)
+      b(pearl, 3, 6, 1, 14)
+      b(white, 4, 6, 1, 14)
+      b(silver, 5, 6, 1, 14)
+      b(steel, 6, 6, 1, 14)
+      b(rust, 3, 12, 4, 2)
+      b(fire, 3, 12, 2, 2)
+      b(ink, 3, 19, 4, 2)
+      b(gold, 3, 19, 2, 1)
+      b(red, 3, 21, 2, 3)
+      b(rust, 5, 21, 2, 3)
+      b(lemon, 4, 21, 1, 3)
+      b(fire, 4, 24, 2, 1)
+    }, false)
+    case 'plasma': return illustration(name, 14, 18, ctx => {
+      // Shaded volumetric red plasma fireball (nose-down at +Y)
+      const tail = ctx.createLinearGradient(7, 1, 7, 14)
+      tail.addColorStop(0, '#59061a00')
+      tail.addColorStop(.5, '#b80f2e88')
+      tail.addColorStop(1, '#ff4d26dd')
+      ctx.fillStyle = tail
+      ctx.beginPath()
+      ctx.moveTo(3.2, 10.5)
+      ctx.quadraticCurveTo(7, .8, 10.8, 10.5)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.fillStyle = '#290310'
+      ctx.beginPath()
+      ctx.arc(7, 11, 5.4, 0, Math.PI * 2)
+      ctx.fill()
+
+      const core = ctx.createRadialGradient(5.8, 10.2, .7, 7, 11, 5)
+      core.addColorStop(0, '#ffffff')
+      core.addColorStop(.26, '#fff3b0')
+      core.addColorStop(.54, '#ff5926')
+      core.addColorStop(.82, '#c91032')
+      core.addColorStop(1, '#4a0519')
+      ctx.fillStyle = core
+      ctx.beginPath()
+      ctx.arc(7, 11, 4.7, 0, Math.PI * 2)
+      ctx.fill()
+    })
+    case 'pulse': return illustration(name, 18, 12, ctx => {
+      // Shaded RX1 Tsunami directional energy wavefront (nose-down at +Y)
+      ctx.fillStyle = '#061a36'
+      ctx.beginPath()
+      ctx.arc(9, 3.2, 7.6, .1 * Math.PI, .9 * Math.PI)
+      ctx.quadraticCurveTo(9, 5.4, 1.7, 5.5)
+      ctx.closePath()
+      ctx.fill()
+
+      const body = ctx.createLinearGradient(9, 3, 9, 10.6)
+      body.addColorStop(0, '#0f5499')
+      body.addColorStop(.45, '#1eb8f2')
+      body.addColorStop(.8, '#8cf7ff')
+      body.addColorStop(1, '#ffffff')
+      ctx.fillStyle = body
+      ctx.beginPath()
+      ctx.arc(9, 3.2, 6.7, .12 * Math.PI, .88 * Math.PI)
+      ctx.quadraticCurveTo(9, 6, 2.6, 5.6)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1.25
+      ctx.beginPath()
+      ctx.arc(9, 3.1, 5.8, .22 * Math.PI, .78 * Math.PI)
+      ctx.stroke()
     })
     case 'warhead': return illustration(name, 22, 22, ctx => {
       ctx.translate(11, 11)
@@ -724,6 +1195,24 @@ export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElem
 }
 
 export function weapon(name: Loadout | 'horizon'): HTMLCanvasElement {
+  if (name === 'drones') return illustration('weapon-drones', 64, 64, ctx => {
+    ctx.fillStyle = '#122639'
+    ctx.strokeStyle = '#557692'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(32, 34, 24, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    for (const side of [-1, 1]) {
+      ctx.save()
+      ctx.translate(32 + side * 16, 31)
+      ctx.rotate(side * .18)
+      ctx.drawImage(sprite('drone'), -16, -18, 32, 36)
+      ctx.fillStyle = '#54ffd1'
+      ctx.fillRect(-1, -28, 2, 7)
+      ctx.restore()
+    }
+  })
   return paint('weapon-' + name, 64, 64, ({ box: b, line: l, poly: p }) => {
     function disc(y: number, radius: number, color: number) {
       for (let dy = -radius; dy <= radius; dy++) {
@@ -755,9 +1244,8 @@ export function weapon(name: Loadout | 'horizon'): HTMLCanvasElement {
     b(ink, 24, 51, 8, 9)
     for (const x of [25, 28, 31]) b(slate, x, 52, 1, 6)
 
-    if (name === 'salvo' || name === 'rocket') {
-      const seeker = name === 'rocket'
-      const nose = seeker ? red : orange
+    if (name === 'salvo') {
+      const nose = orange
       function missile(x: number, y: number) {
         p(steel, x, y + 27, x - 10, y + 40, x - 10, y + 44, x, y + 42,
           x + 10, y + 44, x + 10, y + 40)
@@ -773,17 +1261,10 @@ export function weapon(name: Loadout | 'horizon'): HTMLCanvasElement {
         b(ink, x - 5, y + 14, 11, 2)
         b(nose, x - 5, y + 31, 11, 3)
         b(steel, x - 5, y + 36, 11, 1)
-        if (seeker) {
-          b(ink, x - 3, y + 6, 7, 4)
-          b(gold, x - 2, y + 7, 5, 2)
-        }
       }
-      missile(seeker ? 13 : 19, 3)
-      if (seeker) missile(31, 12)
-      else {
-        tube(28, 18, 8, 33)
-        for (let y = 22; y <= 46; y += 4) b(ink, 29, y, 3, 2)
-      }
+      missile(19, 3)
+      tube(28, 18, 8, 33)
+      for (let y = 22; y <= 46; y += 4) b(ink, 29, y, 3, 2)
       return
     }
 
@@ -804,22 +1285,20 @@ export function weapon(name: Loadout | 'horizon'): HTMLCanvasElement {
       return
     }
 
-    if (name === 'broadside') {
-      p(steel, 19, 10, 25, 4, 31, 4, 31, 53, 25, 53, 19, 46)
-      b(silver, 22, 10, 10, 3)
-      for (const y of [16, 44]) {
-        b(ink, 21, y, 11, 5)
-        b(orange, 23, y + 1, 9, 2)
+    if (name === 'swarm') {
+      p(steel, 6, 34, 12, 22, 31, 16, 31, 55, 10, 52)
+      for (const [x, y] of [[12, 17], [22, 9], [32, 2]]) {
+        tube(x - 5, y + 13, 10, 23)
+        b(ink, x - 4, y + 4, 8, 23)
+        b(silver, x - 3, y + 5, 6, 20)
+        b(white, x - 2, y + 6, 2, 15)
+        p(gold, x - 3, y + 8, x - 1, y, x + 2, y + 8)
+        b(lemon, x - 2, y + 3, 2, 4)
+        b(deep, x - 3, y + 11, 6, 3)
+        b(cyan, x - 3, y + 25, 6, 2)
       }
-      disc(32, 16, ink)
-      disc(32, 14, slate)
-      disc(32, 12, maroon)
-      disc(32, 10, fire)
-      disc(32, 7, gold)
-      disc(32, 4, white)
-      p(orange, 0, 38, 9, 28, 8, 24, 26, 30, 25, 35, 13, 32, 14, 36)
-      p(lemon, 0, 38, 12, 31, 10, 27, 30, 32, 11, 30, 12, 34)
-      l(white, 15, 29, 31, 32)
+      b(navy, 19, 46, 13, 7)
+      for (const x of [21, 25, 29]) b(cyan, x, 48, 2, 3)
       return
     }
 
@@ -961,14 +1440,14 @@ export function drawAirframe(
     ctx.fill()
   }
 
-  const inner = loadout === 'laser' || loadout === 'salvo' || loadout === 'spread'
+  const inner = loadout === 'laser' || loadout === 'salvo' || loadout === 'swarm' || loadout === 'spread'
   const cannonX = inner ? 5.8 : 13
   const cannonY = inner ? cy - 13 : cy - 8
 
   // Base Twin Cannon lanes (always active across all loadouts)
   ctx.save()
   ctx.setLineDash([3, 3])
-  ctx.strokeStyle = loadout === 'broadside' ? '#ffb01c99' : '#9deaff78'
+  ctx.strokeStyle = '#9deaff78'
   ctx.lineWidth = 1.2
   for (const side of [-1, 1]) {
     ctx.beginPath()
@@ -1022,19 +1501,17 @@ export function drawAirframe(
         }
       }
       break
-    case 'rocket': {
-      const tx = cx + 21, ty = 10
-      ctx.strokeStyle = '#ff5b57cc'
-      ctx.lineWidth = 1.8
-      ctx.beginPath()
-      ctx.moveTo(cx, cy - 18)
-      ctx.quadraticCurveTo(cx + 2, 17, tx, ty)
-      ctx.stroke()
-      ctx.strokeStyle = '#ffb3ad'
-      ctx.lineWidth = 1.2
-      ctx.strokeRect(tx - 3.2, ty - 3.2, 6.4, 6.4)
+    case 'drones':
+      for (const side of [-1, 1]) {
+        ctx.save()
+        ctx.translate(cx + side * 33, cy + 2)
+        ctx.rotate(-side * .15)
+        ctx.fillStyle = '#54ffd1'
+        for (const y of [-37, -26, -15]) ctx.fillRect(-1, y, 2, 5)
+        ctx.drawImage(sprite('drone'), -8, -9, 16, 18)
+        ctx.restore()
+      }
       break
-    }
     case 'tracker': {
       const tx = cx - 24, ty = 11
       ctx.strokeStyle = '#c864ff55'
@@ -1071,22 +1548,18 @@ export function drawAirframe(
         ctx.stroke()
       }
       break
-    case 'broadside':
-      ctx.fillStyle = '#ffcc61'
-      ctx.beginPath()
-      ctx.arc(cx, 15, 2.8, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.strokeStyle = '#ff9d2ecc'
-      ctx.lineWidth = 1.7
-      for (const side of [-1, 1]) {
+    case 'swarm':
+      for (const i of [-2, -1, 0, 1, 2]) {
+        const side = i < 0 ? -1 : 1
+        const tx = cx + i * 18, ty = 4 + Math.abs(i) * 3
+        ctx.strokeStyle = '#77eaff'
+        ctx.lineWidth = 1.2
         ctx.beginPath()
-        ctx.moveTo(cx, 15)
-        ctx.lineTo(cx + side * 32, 7)
+        ctx.moveTo(cx + side * 16, cy - 7)
+        ctx.quadraticCurveTo(cx + side * (21 + Math.abs(i) * 17), 18, tx, ty)
         ctx.stroke()
-        ctx.fillStyle = '#ffe59e'
-        ctx.beginPath()
-        ctx.arc(cx + side * 32, 7, 2.1, 0, Math.PI * 2)
-        ctx.fill()
+        ctx.fillStyle = '#ffdc69'
+        ctx.fillRect(tx - 2, ty - 2, 4, 4)
       }
       break
   }

@@ -424,6 +424,10 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   .supply-item[data-supply=horizon][data-clickable=true]:hover { border-color: #b59eff; background: #211f3d }
 }
 .supply-item[data-supply=horizon] { background: #18172e; color: #dfd2ff; border-color: #66598c }
+.supply-item[data-supply=repair] { background: #0e2229; color: #a6fae1; border-color: #3a746e }
+.supply-item[data-supply=repair][data-clickable=true]:hover { background: #143136; border-color: #76cdb6 }
+.supply-item[data-supply=shield] { background: #252013; color: #ffe295; border-color: #926e2e }
+.supply-item[data-supply=shield][data-clickable=true]:hover { background: #302813; border-color: #ffd065 }
 .supply-item canvas { width: 42px; flex-shrink: 0 }
 .supply-item[data-supply=bomb] canvas { width: 34px; margin-inline: 4px }
 .supply-copy { font: 800 19px/1.05 var(--heading); letter-spacing: .04em; min-width: 0 }
@@ -437,6 +441,8 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   font: 600 11.5px/1 'IBM Plex Mono', monospace; letter-spacing: 0;
 }
 .supply-btn.buy { background: #2f2017; border-color: #d68040; color: #ffd7aa }
+[data-supply=repair] .supply-btn.buy { background: #103433; border-color: #54baa5; color: #affbe8 }
+[data-supply=shield] .supply-btn.buy { background: #392b10; border-color: #d7a640; color: #ffe295 }
 [data-supply=horizon] .supply-btn.buy { background: #261e45; border-color: #967ee3; color: #eadfff }
 .supply-btn.buy:disabled { background: #111b28; border-color: #354b5e; color: #92a8bc }
 .supply-btn.sell { background: #0c2b32; border-color: #427769; color: #8df1c8; padding: 0 7px }
@@ -488,8 +494,6 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
 .missions :disabled em { color: #91a6b6 }
 .missions .loadout { font-size: 18px; padding: 4px 12px 4px 6px; gap: 7px; border-color: #44617b }
 .loadout canvas { width: 44px }
-.missions .trial { color: #ffba78; border-color: #966542; background: #251f20 }
-.missions .trial small { margin: 3px 0 0; color: #edccad }
 .chart { display: flex; flex-direction: column; border: 1px solid #345266; min-width: 0 }
 .chart svg { display: block; width: 100%; margin: auto; background: #061523 }
 #course .unlocked { cursor: pointer }
@@ -681,7 +685,7 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
 .gear-btn.buy { flex: 1; background: #2b1d15; border-color: #ea833b; color: #ffc58a }
 .gear-btn.swap {
   flex: 1; background: #212116; border-color: #b79c45; color: #ffe38f;
-  font-size: 10.5px; padding: 0 5px; overflow: hidden; text-overflow: ellipsis;
+  font-size: 10.5px; padding: 4px 5px; white-space: normal; line-height: 1.25;
 }
 .gear-btn.locked {
   flex: 1; background: #081422; border-color: #22374b; color: #879eb1;
@@ -738,13 +742,12 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   [data-mode=route] #dialog, [data-mode=hangar] #dialog { padding: 60px 8px 10px }
   [data-mode=route] #content { grid-template-columns: 1fr; gap: 10px }
   #terminal { margin: 9px 0 12px }
-  .missions { grid-template-columns: repeat(5,1fr); grid-auto-rows: auto; gap: 4px }
+  .missions { grid-template-columns: repeat(3,1fr); grid-auto-rows: auto; gap: 4px }
   .missions button { justify-content: center; flex-direction: column; gap: 2px; padding: 5px 0; font-size: clamp(12px,3.8vw,17px); letter-spacing: 0 }
   .missions b { font-size: 11px }
   .missions span small { display: none }
   .missions em { margin: 0; font-size: 9px }
   .missions .loadout { grid-column: 1 / -1; flex-direction: row; font-size: 16px }
-  .missions .trial span small { display: block }
   .loadout canvas { width: 34px }
   .brief { padding: 10px; font-size: 11px; gap: 6px }
   #terminal:not([hidden]) ~ #actions { margin-top: 10px }
@@ -769,14 +772,6 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   [data-mode=route] #terminal { margin: 6px 0 8px }
   [data-mode=route] #content { gap: 6px }
   [data-mode=route] button:not(#terminal button) { min-height: 40px }
-  .missions:has(.trial) { grid-template-columns: repeat(10, minmax(0, 1fr)) }
-  .missions:has(.trial) button { grid-column: span 2 }
-  .missions:has(.trial) .loadout {
-    grid-column: span 5; flex-direction: column; font-size: 13px; gap: 1px; padding: 5px 1px;
-  }
-  .missions:has(.trial) canvas { display: none }
-  .missions .trial span { text-align: center }
-  .missions .trial span small { font-size: 9px; margin: 0 }
   .chart svg { max-height: max(86px, 36dvh - 112px) }
   #content .brief p { line-height: 1.4 }
 }
@@ -785,6 +780,8 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   .brief { padding: 6px; gap: 3px }
   .brief .dialogue { font-size: 10px }
   [data-mode=route] .missions button { padding-block: 2px }
+  [data-mode=route] .missions button[aria-pressed] { display: grid; grid-template-columns: auto auto; column-gap: 5px }
+  [data-mode=route] .missions em { grid-column: 1 / -1 }
   [data-mode=route] #actions { margin-top: 5px }
 }
 @media (max-width: 720px) {

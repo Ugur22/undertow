@@ -127,7 +127,7 @@ const noteLength = .58
 const noteSpacing = .094
 const volume = .46
 const lastPlayed = new Map<Sound, number>()
-const spacing: Partial<Record<Sound, number>> = { hit: .042, shoot: .045, capture: .06, broadside: .045, charge: .05, rail: .05 }
+const spacing: Partial<Record<Sound, number>> = { hit: .042, shoot: .045, drones: .075, intercept: .045, capture: .06, spread: .08, charge: .05, rail: .05, pod: .09, blaster: .09, plasma: .11 }
 
 export function enableAudio() {
   if (!window.AudioContext) return
@@ -430,13 +430,27 @@ export function sound(kind: Sound, pan = 0, heavy = false) {
   const pitch = .89 + Math.random() * .22
   switch (kind) {
     case 'shoot': {
-      const power = elapsed > .2 ? .88 : .49 + Math.random() * .12
-      play('lowpass', 5600 * pitch, 620, .061, .5 * power)
-      play('sine', 174 * pitch, 67 * pitch, .133, .32 * power)
-      play('bandpass', 810 * pitch, 220, .155, .65 * power, { delay: .004 })
-      play('bandpass', 2450 * pitch, 1100, .046, .22 * power, { delay: .046 * pitch, q: 3 })
+      const power = elapsed > .2 ? .94 : .58 + Math.random() * .1
+      play('lowpass', 3800 * pitch, 410, .053, .49 * power)
+      play('sine', 137 * pitch, 52, .12, .32 * power)
+      play('bandpass', 670 * pitch, 195, .11, .65 * power)
+      play('bandpass', 1870 * pitch, 1020, .029, .23 * power, { delay: .041, q: 2 })
       break
     }
+    case 'spread':
+      play('lowpass', 3100 * pitch, 350, .18, .53)
+      play('sine', 112 * pitch, 39, .21, .29)
+      play('bandpass', 1450, 550, .11, .42, { delay: .027 })
+      play('bandpass', 2250, 1200, .045, .24, { delay: .12, q: 2 })
+      break
+    case 'salvo':
+      for (const delay of [0, .056]) {
+        play('sine', 140 * pitch, 44, .23, .27, { delay })
+        play('lowpass', 2500, 210, .21, .47, { delay })
+      }
+      play('bandpass', 350, 1240, .33, .57, { attack: .08, hold: .04 })
+      play('bandpass', 1020, 130, .79, .64, { attack: .09, delay: .14 })
+      break
     case 'hit':
       play('bandpass', 3100 * pitch, 1050, .052, .26)
       play('lowpass', 1800 * pitch, 350, .068, .18)
@@ -454,8 +468,8 @@ export function sound(kind: Sound, pan = 0, heavy = false) {
       play('triangle', 175, 108, .6, .17, { hold: .37 })
       break
     case 'capture':
-      play('sine', 380, 920, .22, .17, { attack: .02 })
-      play('bandpass', 750, 4400, .15, .12)
+      play('bandpass', 2400, 280, .16, .33, { q: 2.7 })
+      play('triangle', 153, 117, .23, .16, { attack: .012 })
       break
     case 'horizon':
       play('lowpass', 2400, 105, .52, .66)
@@ -469,30 +483,58 @@ export function sound(kind: Sound, pan = 0, heavy = false) {
       play('sine', 155, 32, 1.24, .59)
       play('bandpass', 1600, 240, .54, .38, { delay: .04 })
       break
-    case 'broadside':
-      play('bandpass', 6900 * pitch, 1300, .083, .75, { q: 1.4 })
-      play('triangle', 1650 * pitch, 145, .105, .21)
-      play('bandpass', 4200, 850, .095, .34, { delay: .026 })
-      break
-    case 'eclipse':
-      play('lowpass', 2400, 100, .56, .64, { attack: .013 })
-      play('sine', 130, 41, .67, .42)
-      for (const [i, pitch] of [740, 990, 1480].entries()) {
-        play('triangle', pitch, pitch / 4, .44, .09, { delay: i * .035, attack: .016 })
+    case 'drones':
+      for (const [delay, hz] of [[0, 187], [.024, 149]]) {
+        play('bandpass', 2050 * pitch, 640, .098, .29, { delay, q: 2.4 })
+        play('triangle', hz, hz * .67, .13, .095, { delay, hold: .016 })
       }
       break
-    case 'laser':
-    case 'tracker': {
-      const frequency = kind === 'laser' ? 840 : 1240
-      play('sine', frequency, 156, .24, .24)
-      play('triangle', frequency * 1.5, 270, .19, .13)
-      play('bandpass', 4800, 630, .25, .26, { q: 4 })
+    case 'intercept':
+      play('lowpass', 3600, 260, .21, .47)
+      play('sine', 149, 49, .24, .24)
       break
-    }
+    case 'swarm':
+      play('sine', 113, 46, .32, .26)
+      for (const delay of [0, .029, .054, .081, .11]) {
+        play('lowpass', 3400 * pitch, 440, .072, .36, { delay })
+        play('bandpass', 570, 2020 * pitch, .23, .26, { delay, attack: .028, q: 1.8 })
+      }
+      play('bandpass', 1250, 230, .46, .43, { delay: .13, attack: .051 })
+      break
+    case 'eclipse':
+      play('lowpass', 2250, 110, .58, .62, { attack: .013 })
+      play('sine', 121, 37, .71, .43)
+      for (const delay of [0, .036, .091]) {
+        play('bandpass', 3900 * pitch, 420, .18, .45, { delay, q: 1.5 })
+      }
+      for (const hz of [146, 151]) play('triangle', hz, hz * .92, .63, .105, { attack: .035, hold: .09 })
+      break
+    case 'laser':
+      for (const hz of [174, 181]) play('triangle', hz, hz * .82, .22, .105, { hold: .052 })
+      play('bandpass', 1520, 490, .21, .43, { q: 3.2, hold: .045 })
+      play('lowpass', 2950, 370, .09, .3)
+      break
+    case 'tracker':
+      play('bandpass', 2650, 1800, .054, .39, { q: 4 })
+      play('bandpass', 830, 1150, .18, .33, { attack: .018, q: 5, hold: .054 })
+      play('sine', 314, 297, .2, .125, { delay: .025, hold: .04 })
+      break
     case 'rocket':
       play('lowpass', 1600, 360, .19, .87)
       play('bandpass', 390, 3500, .52, .69, { attack: .071, hold: .085 })
       play('bandpass', 1700, 155, .72, .6, { delay: .1, attack: .08 })
+      break
+    case 'pod':
+      play('lowpass', 1400 * pitch, 340, .13, .36)
+      play('bandpass', 520, 2600 * pitch, .28, .28, { attack: .035, hold: .04 })
+      break
+    case 'blaster':
+      play('triangle', 980 * pitch, 240, .15, .15)
+      play('bandpass', 3400 * pitch, 780, .13, .16, { q: 2.8 })
+      break
+    case 'plasma':
+      play('sine', 210 * pitch, 64, .22, .24)
+      play('lowpass', 1900 * pitch, 280, .18, .26)
       break
     case 'release':
       play('lowpass', 750, 180, .21, .5)
