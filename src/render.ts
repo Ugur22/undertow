@@ -1,7 +1,7 @@
 import { sprite, spriteScale, type Sprite } from './art'
 import { sound } from './audio'
 import {
-  type Combat, firingLances, lanceOffset, lanceWarning,
+  type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning,
   horizontal, vertical, viewWidth as WIDTH, viewHeight as VIEW,
 } from './combat'
 import { drawLandscape, landmarkPosition } from './ocean'
@@ -445,14 +445,28 @@ export class FlightView {
           if (firingLances(e)) beamLine(ctx, x, y, x, VIEW, '#ffab18')
         }
       } else if (e.windup > 0) {
-        const size = 9 + Math.floor(13 * (1 - e.windup / .4))
+        const charge = 1 - e.windup / volleyWarning
+        const seeker = e.kind === 'hunter'
+        const snap = seeker || e.kind === 'interceptor' || e.kind === 'heavy' || e.kind === 'boss'
+        const halo = seeker ? '#ff2480' : '#ff3d24'
+        const size = 12 + Math.floor(16 * charge)
         const guns = e.kind === 'boss' ? [-60, 0, 60] : e.kind === 'heli' ? [-16, 16] : [0]
         for (const gun of guns) {
-          const offset = gun * horizontal
-          const y = e.y + (e.kind === 'boss' ? 36 : 10)
-          glow(ctx, '#ff641a', e.x + offset, y, size)
-          ctx.fillStyle = '#ffffb4'
-          ctx.fillRect(e.x + offset - 2, y - 2, 4, 4)
+          const gx = e.x + gun * horizontal
+          const gy = e.y + (e.kind === 'boss' ? 36 : 10)
+          glow(ctx, halo, gx, gy, size)
+          if (snap && !reducedMotion.matches) {
+            ctx.strokeStyle = seeker ? '#ff82c4cc' : '#ffab66bf'
+            ctx.lineWidth = 1.4
+            ctx.beginPath()
+            ctx.arc(gx, gy, 3.5 + 10 * (1 - charge), 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          const reach = 4 + 5 * charge
+          ctx.fillStyle = seeker ? '#ffe6f4' : '#ffffd4'
+          ctx.fillRect(gx - reach, gy - .9, reach * 2, 1.8)
+          ctx.fillRect(gx - .9, gy - reach, 1.8, reach * 2)
+          ctx.fillRect(gx - 2, gy - 2, 4, 4)
         }
       }
     }
@@ -577,7 +591,7 @@ export class FlightView {
         ctx.fillRect(-1, -14, 2, 9)
         ctx.restore()
       } else {
-        glow(ctx, '#ff5e0e', x, y, 18)
+        glow(ctx, '#ff2e24', x, y, 20)
         this.image('orb', x, y)
       }
     }

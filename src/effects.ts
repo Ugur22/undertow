@@ -276,17 +276,17 @@ export function railBeam(ctx: CanvasRenderingContext2D, rail: Combat['rails'][nu
   if (countdown > 0) {
     const charge = 1 - countdown / warning
     const hot = Math.max(0, 1 - countdown / railCharge)
-    const color = hot > 0 ? '#ff1745' : '#ff6925'
+    const color = hot > 0 ? '#ff0d3c' : '#ff244c'
     const guide = length * (reduced ? 1 : Math.min(1, (warning - countdown) / .12))
     ctx.globalAlpha = .65 + .35 * charge
     ctx.fillStyle = '#510921'
     ctx.fillRect(-1.7, 0, 3.4, guide)
-    ctx.fillStyle = hot > 0 ? '#ff8b9b' : '#ffcc61'
+    ctx.fillStyle = hot > 0 ? '#ffd0dc' : '#ff6b86'
     ctx.fillRect(-.8, 0, 1.6, guide)
     ctx.globalAlpha = 1
-    glow(ctx, color, 0, 0, 30 + charge * 44)
+    glow(ctx, color, 0, 0, 34 + charge * 46)
     if (!reduced) {
-      ctx.fillStyle = '#ffdf95'
+      ctx.fillStyle = '#ff9bb0'
       for (let i = 0; i < 10; i++) {
         const angle = i * Math.PI / 5 + charge
         const radius = 6 + 23 * ((i * .37 + 2 * (1 - charge)) % 1)
@@ -295,12 +295,12 @@ export function railBeam(ctx: CanvasRenderingContext2D, rail: Combat['rails'][nu
     }
     ctx.lineWidth = 2
     ctx.strokeStyle = color
-    ctx.fillStyle = '#fff6c1'
+    ctx.fillStyle = hot > 0 ? '#ffffff' : '#ffdbe3'
     ctx.beginPath()
-    ctx.arc(0, 0, 2 + charge * 5, 0, Math.PI * 2)
+    ctx.arc(0, 0, 2.5 + charge * 5, 0, Math.PI * 2)
     ctx.fill()
     ctx.stroke()
-    glow(ctx, '#fff0bd', 0, 0, 12 + hot * 66, 6)
+    glow(ctx, '#ffd1dc', 0, 0, 14 + hot * 68, 7)
   } else {
     const remaining = 1 + countdown / railDuration
     const flare = reduced ? 0 : Math.max(0, 1 + countdown / .1)

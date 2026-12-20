@@ -37,6 +37,7 @@ const flightSpeed = 330
 export const lanceOffset = 19.2
 export const lanceDuration = .58
 export const lanceWarning = .85
+export const volleyWarning = .5
 export const railHalfWidth = 15
 export const railDuration = .32
 export const railCharge = .3
@@ -931,7 +932,7 @@ export class Combat {
         break
       }
     }
-    e.windup = e.nextVolley - t <= 0.4 ? Math.max(0, e.nextVolley - t) : 0
+    e.windup = e.nextVolley - t <= volleyWarning ? Math.max(0, e.nextVolley - t) : 0
     if (t < e.nextVolley) return
     if (e.kind === 'boss') {
       this.bossVolley(e)

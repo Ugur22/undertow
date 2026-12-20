@@ -600,7 +600,7 @@ test('old credits cannot skip mission requirements and purchased gear remains av
   assert.equal(outfit(pilot, 'campaign', 'salvo'), true)
   assert.equal(outfit(pilot, 'campaign', 'slug'), true)
   assert.equal(outfit(pilot, 'campaign', 'salvo'), true)
-  assert.equal(pilot.bank, 1450)
+  assert.equal(pilot.bank, 1475)
   assert.deepEqual(pilot.owned, ['slug', 'salvo'])
   assert.deepEqual(readPilot('campaign', JSON.stringify(pilot)), pilot)
   const legacy = readPilot('campaign', JSON.stringify({ ...pilot, owned: ['slug', 'tracker'], bank: 0 }))
@@ -614,7 +614,7 @@ test('selling an equipped weapon returns the current price once and saves the ca
   assert.equal(sell(pilot, 'campaign', 'salvo'), false)
   assert.equal(sell(pilot, 'campaign', 'slug'), false)
   assert.deepEqual(readPilot('campaign', JSON.stringify(pilot)), {
-    bank: 895, bombs: 0, horizon: false, owned: ['slug'], equipped: 'slug', best: 200, cleared: 3,
+    bank: 870, bombs: 0, horizon: false, owned: ['slug'], equipped: 'slug', best: 200, cleared: 3,
   })
   assert.ok(outfit(pilot, 'campaign', 'salvo'))
   assert.equal(pilot.bank, 720)
@@ -643,7 +643,7 @@ test('Arcade weapons cannot be sold', () => {
 })
 
 test('a full wallet unlocks the shop in stages and exact prices are enforced', () => {
-  const tiers = [[], ['salvo'], ['spread', 'rocket'], ['laser', 'broadside'], ['tracker', 'eclipse']]
+  const tiers = [['salvo'], [], ['spread', 'rocket'], ['laser', 'broadside'], ['tracker', 'eclipse']]
   const available = new Set()
   for (const [cleared, tier] of tiers.entries()) {
     tier.forEach(name => available.add(name))
@@ -866,6 +866,19 @@ test('a perfect Istanbul clear funds rockets without skipping the next shop tier
   settle(pilot, total, 'won', stages[0])
   assert.equal(outfit(pilot, 'campaign', 'spread'), false)
   assert.ok(outfit(pilot, 'campaign', 'salvo'))
+})
+
+test('two failed Istanbul runs reaching late waves fund Twin rockets before clearing Mission 1', () => {
+  const pilot = readPilot('campaign')
+  settle(pilot, 155, 'lost', stages[0])
+  assert.equal(pilot.cleared, 0)
+  assert.equal(outfit(pilot, 'campaign', 'salvo'), false)
+  settle(pilot, 155, 'lost', stages[0])
+  assert.equal(pilot.cleared, 0)
+  assert.ok(outfit(pilot, 'campaign', 'salvo'))
+  assert.equal(pilot.equipped, 'salvo')
+  assert.ok(sell(pilot, 'campaign', 'salvo'))
+  assert.equal(pilot.bank, 154)
 })
 
 test('each first clear funds a new weapon from an empty bank even with only the boss kill', () => {

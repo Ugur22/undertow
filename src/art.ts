@@ -670,14 +670,19 @@ export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElem
       b(orange, 4, 1, 1, 4)
       b(orange, 3, 13, 2, 2)
     })
-    case 'orb': return illustration(name, 8, 8, ctx => {
-      const heat = ctx.createRadialGradient(3.5, 3.5, 1, 4, 4, 4)
-      heat.addColorStop(0, '#fffde3')
-      heat.addColorStop(.55, '#ffb621')
-      heat.addColorStop(1, '#ff4700')
+    case 'orb': return illustration(name, 10, 10, ctx => {
+      ctx.fillStyle = '#1d0411'
+      ctx.beginPath()
+      ctx.arc(5, 5, 4.6, 0, 2 * Math.PI)
+      ctx.fill()
+      const heat = ctx.createRadialGradient(4.5, 4.4, .9, 5, 5, 3.8)
+      heat.addColorStop(0, '#ffffff')
+      heat.addColorStop(.38, '#fff6bd')
+      heat.addColorStop(.72, '#ff6a1f')
+      heat.addColorStop(1, '#e0163d')
       ctx.fillStyle = heat
       ctx.beginPath()
-      ctx.arc(4, 4, 4, 0, 2 * Math.PI)
+      ctx.arc(5, 5, 3.7, 0, 2 * Math.PI)
       ctx.fill()
     })
     case 'warhead': return illustration(name, 22, 22, ctx => {

@@ -301,13 +301,9 @@ function shopHint(receipt?: string) {
     return receipt ? receipt + ' · ' + controls : controls
   }
   const lasers = pilot.owned.includes('laser') && pilot.owned.includes('tracker')
-  const next = stages[pilot.cleared]
-  const message = next && slots.some(name => requiredMission(pilot, run, name) === next)
-    ? 'Clear ' + next.place + ' for new gear'
-    : 'Full refunds on guns'
   const tip = pilot.cleared < 2 ? 'Defeat pays half. Aborting pays nothing.'
     : lasers ? 'Laser Surge ready once per flight.' : 'Own both lasers to unlock Laser Surge.'
-  return (receipt ?? message) + ' · ' + tip
+  return (receipt ?? 'Full refunds on guns') + ' · ' + tip
 }
 
 function shopMonitor(receipt?: string, reply: Line = 'welcome') {
@@ -479,6 +475,11 @@ function result() {
     if (unlocked.length) rows([['Now for sale', unlocked.map(name => equipment[name].name).join(' · ')]])
     if (!complete) rows([['Next mission', stages[pilot.cleared].place]])
     else rows([['Route complete', 'All missions cleared']])
+  }
+  if (game.stage) {
+    const ready = slots.filter(name => !pilot.owned.includes(name) && !requiredMission(pilot, run, name)
+      && pilot.bank >= price(run, name) && (!bonus || equipment[name].unlock < pilot.cleared))
+    if (ready.length) rows([['Shop ready', ready.map(name => equipment[name].name).join(' · ')]])
   }
   if (game.stage && won) rows([['Banked', '+' + (paid + bonus) + ' CR']])
 }

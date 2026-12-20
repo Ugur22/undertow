@@ -31,7 +31,7 @@ export type Stage = typeof stages[number]
 
 export const equipment = {
   slug: { unlock: 0, name: 'Twin cannon', cost: 0, info: 'Two rapid-fire guns.' },
-  salvo: { unlock: 1, name: 'Twin rockets', cost: 175, info: 'Two unguided rockets in parallel.' },
+  salvo: { unlock: 0, name: 'Twin rockets', cost: 150, info: 'Two unguided rockets in parallel.' },
   laser: { unlock: 3, name: 'Double laser', cost: 275, info: 'Twin blue beams pierce targets in two lanes.' },
   spread: { unlock: 2, name: 'Scattergun', cost: 225, info: 'Adds angled fire to clear formations.' },
   rocket: { unlock: 2, name: 'Seeker pods', cost: 350, info: 'Adds guided rockets for armored targets.' },
