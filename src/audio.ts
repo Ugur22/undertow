@@ -7,6 +7,121 @@ let noise: AudioBuffer
 let blast: AudioBuffer
 let muted = false
 let cancelRadio: (() => void) | undefined
+const radioCache = new Map<string, AudioBuffer>()
+
+function biquad(rate: number, type: 'highpass' | 'lowpass' | 'bandpass' | 'peaking', freq: number, q: number, gainDb = 0) {
+  const w0 = 2 * Math.PI * freq / rate
+  const cos = Math.cos(w0), sin = Math.sin(w0)
+  const alpha = sin / (2 * q)
+  const a = 10 ** (gainDb / 40)
+  let b0 = 0, b1 = 0, b2 = 0, a0 = 1 + alpha, a1 = -2 * cos, a2 = 1 - alpha
+  if (type === 'highpass') {
+    b0 = (1 + cos) / 2; b1 = -(1 + cos); b2 = b0
+  } else if (type === 'lowpass') {
+    b0 = (1 - cos) / 2; b1 = 1 - cos; b2 = b0
+  } else if (type === 'bandpass') {
+    b0 = alpha; b2 = -alpha
+  } else {
+    b0 = 1 + alpha * a; b1 = -2 * cos; b2 = 1 - alpha * a
+    a0 = 1 + alpha / a; a2 = 1 - alpha / a
+  }
+  b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0
+  return (x: number) => {
+    const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+    x2 = x1; x1 = x; y2 = y1; y1 = y
+    return y
+  }
+}
+
+// Shape all radio dialogue into dark, chest-projected cockpit comms: lift soft voiced phrase tails
+// without boosting < -33 dBFS breaths, reinforce H2/H3 chest harmonics, and roll off > 2.15 kHz treble.
+function shapeRadio(raw: AudioBuffer) {
+  const rate = raw.sampleRate
+  const input = raw.getChannelData(0)
+  const n = input.length
+  const shaped = context.createBuffer(1, n, rate)
+  const out = shaped.getChannelData(0)
+  const voicedDet = new Float32Array(n)
+
+  const hp = biquad(rate, 'highpass', 72, .71)
+  const detHp = biquad(rate, 'highpass', 75, .707)
+  const detLp = biquad(rate, 'lowpass', 950, .707)
+  for (let i = 0; i < n; i++) {
+    const clean = hp(input[i])
+    out[i] = clean
+    voicedDet[i] = detLp(detHp(clean))
+  }
+
+  const half = Math.floor(rate * .11) >> 1
+  const prefBroad = new Float64Array(n + 1)
+  const prefVoiced = new Float64Array(n + 1)
+  for (let i = 0; i < n; i++) {
+    prefBroad[i + 1] = prefBroad[i] + out[i] * out[i]
+    prefVoiced[i + 1] = prefVoiced[i] + voicedDet[i] * voicedDet[i]
+  }
+
+  const step = Math.max(1, Math.floor(rate * .01))
+  const voicedLevels: number[] = []
+  for (let i = 0; i < n; i += step) {
+    const a = Math.max(0, i - half), b = Math.min(n, i + half)
+    const vRms = Math.sqrt((prefVoiced[b] - prefVoiced[a]) / (b - a))
+    const bRms = Math.sqrt((prefBroad[b] - prefBroad[a]) / (b - a))
+    if (vRms > .018 && vRms / (bRms + 1e-9) > .45) voicedLevels.push(bRms)
+  }
+  voicedLevels.sort((a, b) => a - b)
+  const clipMed = voicedLevels.length ? voicedLevels[Math.floor(voicedLevels.length * .55)] : .08
+  const targetRms = .155
+  const baseGain = Math.max(.55, Math.min(2.8, targetRms / Math.max(.025, clipMed)))
+  const baseDb = 20 * Math.log10(baseGain)
+
+  let gain = .9
+  const atk = Math.exp(-1 / (rate * .014))
+  const rel = Math.exp(-1 / (rate * .095))
+  const voicedGate = new Float32Array(n)
+  let vGate = 0
+  const gateSmooth = Math.exp(-1 / (rate * .02))
+
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - half), b = Math.min(n, i + half)
+    const bRms = Math.sqrt((prefBroad[b] - prefBroad[a]) / (b - a))
+    const vRms = Math.sqrt((prefVoiced[b] - prefVoiced[a]) / (b - a))
+    const speechWeight = vRms / (bRms + 1e-9) > .45 ? Math.max(0, Math.min(1, (bRms - .022) / .023)) : 0
+    vGate = gateSmooth * vGate + (1 - gateSmooth) * speechWeight
+    voicedGate[i] = vGate
+
+    const errDb = 20 * Math.log10(targetRms / Math.max(.022, bRms))
+    const gDb = Math.max(-8, Math.min(10, errDb * .85 + baseDb * .15))
+    const desired = .85 * (1 - speechWeight) + 10 ** (gDb / 20) * speechWeight
+    const c = desired < gain ? atk : rel
+    gain = c * gain + (1 - c) * desired
+    out[i] *= gain
+  }
+
+  const fundBp = biquad(rate, 'bandpass', 125, .9)
+  const harmHp = biquad(rate, 'highpass', 175, .75)
+  const harmLp = biquad(rate, 'lowpass', 700, .75)
+  const h2Body = biquad(rate, 'peaking', 175, .82, 3.6)
+  const mudTrim = biquad(rate, 'peaking', 380, 1.2, -2.2)
+  const commandPres = biquad(rate, 'peaking', 980, .9, 3.1)
+  const dc = biquad(rate, 'highpass', 60, .707)
+  const lp1 = biquad(rate, 'lowpass', 2150, .707)
+  const lp2 = biquad(rate, 'lowpass', 2280, .82)
+  const drive = 1.34, bias = .05
+  const biasOff = Math.tanh(bias * drive), norm = 1 / Math.tanh(drive)
+
+  for (let i = 0; i < n; i++) {
+    const dry = out[i]
+    const f = fundBp(dry)
+    const evenOdd = f * Math.abs(f) * 2.1 + (f >= 0 ? f * f : -.35 * f * f) * 1.5
+    let x = dry + harmLp(harmHp(evenOdd)) * .48 * voicedGate[i]
+    x = commandPres(mudTrim(h2Body(x)))
+    x = (Math.tanh((x + bias) * drive) - biasOff) * norm * .95
+    x = lp2(lp1(dc(x)))
+    out[i] = .89 * Math.tanh(x / .89)
+  }
+  return shaped
+}
 const victoryNotes = [294, 440, 587, 740, 880, 1175]
 const noteLength = .58
 const noteSpacing = .094
@@ -60,9 +175,18 @@ export function playRadio(clip: string, afterVictory: boolean, update: (seconds:
     score?.bus.gain.setTargetAtTime(1, context.currentTime, .18)
     update(null)
   }
-  fetch(clip, { signal: request.signal })
-    .then(response => response.arrayBuffer())
-    .then(bytes => context.decodeAudioData(bytes))
+  const cached = radioCache.get(clip)
+  const load = cached
+    ? Promise.resolve(cached)
+    : fetch(clip, { signal: request.signal })
+        .then(response => response.arrayBuffer())
+        .then(bytes => context.decodeAudioData(bytes))
+        .then(raw => {
+          const shaped = shapeRadio(raw)
+          radioCache.set(clip, shaped)
+          return shaped
+        })
+  load
     .then(buffer => {
       if (request.signal.aborted) return
       score?.bus.gain.setTargetAtTime(.32, context.currentTime, .05)

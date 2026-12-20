@@ -730,3 +730,49 @@ if (import.meta.env.DEV && location.search === '?debrief=istanbul') {
   panel('result', 'Mission clear', 'Istanbul · Preview', [['title', 'Main menu']])
   debrief('win1', stages[0].report, 'ready')
 }
+
+if (import.meta.env.DEV && location.search === '?radio') {
+  const samples: [Line, string, string][] = [
+    ['win1', 'win1 · Istanbul Victory (112 Hz)', 'Deep & muffled · H1-H2 +0.8 dB, 1.14 kHz 95% rolloff'],
+    ['loss3', 'loss3 · Defeat 3 (87 Hz)', 'Deepest chest register · 947 Hz 95% rolloff'],
+    ['loss1', 'loss1 · Defeat 1 (90 Hz)', 'Clean sigh knee + firm 90 Hz chest authority'],
+    ['laser', 'laser · Double Laser (117 Hz)', 'Deep shop clip · sustained phrase ending'],
+    ['tip1', 'tip1 · Shop Tip 1 (179 Hz)', 'Darkened 2.15 kHz comms LPF + 45.8% low-chest body'],
+    ['welcome', 'welcome · Shop Greeting (178 Hz)', 'Default shop greeting · dark hangar radio'],
+    ['brief1', 'brief1 · Istanbul Briefing (210 Hz)', 'Mission 1 briefing · dark 2.15 kHz comms LPF'],
+    ['win5', 'win5 · Finale Victory', 'Leveled dual-register finale debrief'],
+  ]
+  let current: Line = 'win1'
+  function openRadioPreview(autoPlay = false) {
+    panel('hangar', 'Hangar radio preview', 'Cockpit comms · Locked in', [['shop', 'Karahan’s shop'], ['title', 'Main menu']])
+    el('terminal').hidden = true
+    const template = el('shop-radio') as HTMLTemplateElement
+    const screen = template.content.firstElementChild!.cloneNode(true) as HTMLElement
+    screen.querySelector('small')!.textContent = '72 Hz HPF · Voiced AGC · H2/H3 Chest Exciter (+3.6 dB @ 175 Hz) · 980 Hz Command Presence · 2.15 kHz 24dB/oct Comms LPF'
+    screen.querySelector<HTMLButtonElement>('.talk')!.remove()
+    const say = radio(screen, startAudio)
+    el('content').append(screen)
+    for (const [id, title, note] of samples) {
+      const btn = document.createElement('button')
+      btn.className = 'gear'
+      btn.style.gridTemplateColumns = '1fr'
+      btn.dataset.active = String(id === current)
+      const caption = document.createElement('span')
+      const desc = document.createElement('small')
+      caption.textContent = title
+      desc.textContent = note
+      caption.append(desc)
+      const tag = document.createElement('b')
+      tag.style.gridColumn = '1'
+      tag.textContent = id === current ? 'Selected' : 'Play'
+      btn.append(caption, tag)
+      btn.onclick = () => {
+        current = id
+        openRadioPreview(true)
+      }
+      el('content').append(btn)
+    }
+    say(current, autoPlay ? 'play' : 'ready')
+  }
+  openRadioPreview(false)
+}
