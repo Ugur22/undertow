@@ -55,6 +55,8 @@ With a mouse or touchscreen, hold and drag to steer and fire. Tap the equipped w
 | Toggle sound | M |
 | Toggle fullscreen | F |
 
+PlayStation (or any standard) controllers work over Bluetooth or USB: left stick or d-pad to move, ✕ or R2 to fire, ○ nuke, □ Laser Surge, △ Event Horizon, L1 / R1 cycle weapons, Options to pause. In menus, d-pad or stick moves the focus, ✕ confirms and ○ goes back.
+
 Laser Surge fires both lasers for ten seconds, once per flight. In Campaign, own both the double laser and tracking laser to unlock it.
 
 ## Build and test

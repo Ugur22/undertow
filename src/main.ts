@@ -552,6 +552,8 @@ function act(action: string) {
         ['Pepe with çay', '+25 hull or armor'], ['Portrait', '+' + campaignPortraitReward + ' CR · Arcade +' + portraitReward], ['Gold S', '+1 life'],
         ['Laser surge', 'C · 10s · Own both lasers'],
         ['Pause', 'Esc / P'], ['Sound', 'M'], ['Fullscreen', 'F'],
+        ['Controller', 'Stick / D-pad move · ✕ or R2 fire · ○ nuke'],
+        ['', '□ surge · △ Event Horizon · L1 / R1 switch · Options pause'],
       ])
       break
   }
@@ -629,6 +631,10 @@ window.addEventListener('keydown', e => {
     missions[(selected + (e.code === 'ArrowDown' ? 1 : -1) + missions.length) % missions.length].click()
     return
   }
+  if (mode !== 'flight' && e.code.startsWith('Arrow')) {
+    e.preventDefault()
+    return focusStep(e.code === 'ArrowUp' || e.code === 'ArrowLeft' ? -1 : 1)
+  }
   const slot = e.code.startsWith('Digit') ? slots[Number(e.code.slice(5)) - 1] : undefined
   if ((mode === 'flight' || mode === 'hangar') && (e.code === 'KeyQ' || e.code === 'KeyE')) {
     return cycleWeapon(e.code === 'KeyQ' ? -1 : 1)
@@ -680,6 +686,13 @@ function movePointer(e: PointerEvent) {
     pointer.lastY = e.clientY
   }
 }
+function focusStep(step: number) {
+  const buttons = Array.from(el('dialog').querySelectorAll<HTMLButtonElement>('button'))
+    .filter(button => !button.disabled && button.offsetParent)
+  if (!buttons.length) return
+  const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+  buttons[index < 0 ? (step > 0 ? 0 : buttons.length - 1) : Phaser.Math.Wrap(index + step, 0, buttons.length)].focus()
+}
 const down = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
 function controls() {
   let dx = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft')
@@ -688,9 +701,61 @@ function controls() {
     dx = (pointer.x - game.player.x) * horizontal / 3
     dy = (pointer.y - game.player.y) * vertical / 3
   }
+  if (!pointer && Math.hypot(pad.dx, pad.dy) > Math.hypot(dx, dy)) {
+    dx = pad.dx
+    dy = pad.dy
+  }
   const length = Math.max(1, Math.hypot(dx, dy))
-  return { dx: dx / length, dy: dy / length, fire: !!pointer || keys.has('Space') || keys.has('KeyZ'), bomb: bombPresses > 0, horizon: horizonPressed }
+  return { dx: dx / length, dy: dy / length, fire: !!pointer || pad.fire || keys.has('Space') || keys.has('KeyZ'), bomb: bombPresses > 0, horizon: horizonPressed }
 }
+
+// Standard Gamepad mapping, which DualShock 4 / DualSense report over Bluetooth
+const Pad = { Cross: 0, Circle: 1, Square: 2, Triangle: 3, L1: 4, R1: 5, R2: 7, Options: 9, Up: 12, Down: 13, Left: 14, Right: 15 }
+const anyModeKeys: Record<number, string> = {
+  [Pad.Options]: 'Escape', [Pad.L1]: 'KeyQ', [Pad.R1]: 'KeyE',
+  [Pad.Up]: 'ArrowUp', [Pad.Down]: 'ArrowDown', [Pad.Left]: 'ArrowLeft', [Pad.Right]: 'ArrowRight',
+}
+const flightKeys: Record<number, string> = { [Pad.Circle]: 'KeyX', [Pad.Square]: 'KeyC', [Pad.Triangle]: 'KeyH' }
+const pad = { dx: 0, dy: 0, fire: false }
+let padMask = 0
+const tap = (code: string) => {
+  window.dispatchEvent(new KeyboardEvent('keydown', { code }))
+  window.dispatchEvent(new KeyboardEvent('keyup', { code }))
+}
+const deadzone = (value = 0) => Math.abs(value) < .2 ? 0 : (value - Math.sign(value) * .2) / .8
+function padPress(button: number) {
+  document.body.classList.add('gamepad')
+  const code = anyModeKeys[button] ?? (mode === 'flight' ? flightKeys[button] : undefined)
+  if (code) tap(code)
+  else if (mode === 'flight') return
+  else if (button === Pad.Cross) {
+    // Synthetic events target window, so Enter can't activate the focused button itself
+    if (document.activeElement instanceof HTMLButtonElement) document.activeElement.click()
+    else tap('Enter')
+  } else if (button === Pad.Circle) tap('Escape')
+}
+function pollPad() {
+  const gamepad = navigator.getGamepads().find(Boolean)
+  if (!gamepad) {
+    pad.dx = pad.dy = padMask = 0
+    pad.fire = false
+    return
+  }
+  let mask = 0
+  for (let i = 0; i < gamepad.buttons.length; i++) if (gamepad.buttons[i].pressed) mask |= 1 << i
+  const stickX = deadzone(gamepad.axes[0]), stickY = deadzone(gamepad.axes[1])
+  const held = (button: number) => (mask >> button) & 1
+  pad.dx = stickX + held(Pad.Right) - held(Pad.Left)
+  pad.dy = stickY + held(Pad.Down) - held(Pad.Up)
+  pad.fire = !!(held(Pad.Cross) | held(Pad.R2))
+  // The stick doubles as a d-pad in menus, so it needs a firmer push than the flight deadzone
+  if (Math.abs(stickX) > .6) mask |= 1 << (stickX < 0 ? Pad.Left : Pad.Right)
+  if (Math.abs(stickY) > .6) mask |= 1 << (stickY < 0 ? Pad.Up : Pad.Down)
+  const edges = mask & ~padMask
+  padMask = mask
+  for (let i = 0; edges >> i; i++) if ((edges >> i) & 1) padPress(i)
+}
+window.addEventListener('pointerdown', () => document.body.classList.remove('gamepad'))
 
 const pixelRatio = Math.min(3, Math.max(2, Math.ceil(
   Math.min(innerWidth / screenWidth, innerHeight / screenHeight) * window.devicePixelRatio
@@ -705,6 +770,7 @@ class Mission extends Phaser.Scene {
   }
 
   update(_now: number, delta: number) {
+    pollPad()
     if (mode !== 'flight') return
     const dt = Math.min(delta / 1000, .1)
     if (game.status !== 'playing') {

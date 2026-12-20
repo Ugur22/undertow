@@ -140,7 +140,7 @@ button.primary {
 [data-mode=title] nav button { color: #ffe8c7; background: #030e16a6; border-color: #efdbc748 }
 #audio:has(#theme:not([hidden])) { width: auto; gap: 12px; padding: 0 12px; font-size: 15px }
 button:disabled { cursor: default }
-button:focus-visible { outline: 3px solid white; outline-offset: -4px }
+button:focus-visible, .gamepad button:focus { outline: 3px solid white; outline-offset: -4px }
 @media (hover: hover) {
   button:enabled:hover { background-color: #204668; border-color: white; filter: brightness(1.22) }
 }
