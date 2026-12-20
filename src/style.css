@@ -414,22 +414,38 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
   padding-bottom: 10px; border-bottom: 1px solid #345266;
 }
-.supplies button {
-  text-align: left; padding: 8px 12px; gap: 10px; justify-content: flex-start;
-  font-size: 19px; background: #201d22; color: #ffd3a0; border-color: #81512d;
+.supply-item {
+  display: flex; align-items: center; gap: 10px; padding: 8px 11px;
+  border: 1px solid #81512d; background: #201a1f; color: #ffd3a0;
 }
-.supplies [data-supply=horizon] { background: #19192f; color: #dbcbff; border-color: #66598c }
-.supplies canvas { width: 44px }
-.supplies [data-supply=bomb] canvas { width: 34px; margin-inline: 5px }
-.supplies small, .supplies b { font: 600 12px/1.35 'IBM Plex Mono', monospace; letter-spacing: 0 }
-.supplies small { display: block; color: #bccddd; text-transform: none; margin-top: 2px }
-.supplies b { flex-shrink: 0; margin-left: auto; color: var(--ice); text-align: right }
-.supplies button:disabled b { color: #a7b6c8 }
+.supply-item[data-clickable=true] { cursor: pointer }
+@media (hover: hover) {
+  .supply-item[data-clickable=true]:hover { border-color: #ffb875; background: #2a2124 }
+  .supply-item[data-supply=horizon][data-clickable=true]:hover { border-color: #b59eff; background: #211f3d }
+}
+.supply-item[data-supply=horizon] { background: #18172e; color: #dfd2ff; border-color: #66598c }
+.supply-item canvas { width: 42px; flex-shrink: 0 }
+.supply-item[data-supply=bomb] canvas { width: 34px; margin-inline: 4px }
+.supply-copy { font: 800 19px/1.05 var(--heading); letter-spacing: .04em; min-width: 0 }
+.supply-copy small {
+  display: block; font: 600 11.5px/1.3 'IBM Plex Mono', monospace;
+  color: #bccddd; text-transform: none; letter-spacing: 0; margin-top: 2px;
+}
+.supply-actions { margin-left: auto; display: flex; align-items: center; gap: 5px; flex-shrink: 0 }
+.supply-btn {
+  min-height: 32px; padding: 0 9px; white-space: nowrap;
+  font: 600 11.5px/1 'IBM Plex Mono', monospace; letter-spacing: 0;
+}
+.supply-btn.buy { background: #2f2017; border-color: #d68040; color: #ffd7aa }
+[data-supply=horizon] .supply-btn.buy { background: #261e45; border-color: #967ee3; color: #eadfff }
+.supply-btn.buy:disabled { background: #111b28; border-color: #354b5e; color: #92a8bc }
+.supply-btn.sell { background: #0c2b32; border-color: #427769; color: #8df1c8; padding: 0 7px }
 @media (max-width: 800px) {
-  .supplies { grid-template-columns: 1fr; gap: 4px; padding-bottom: 5px }
-  .supplies button { padding: 6px; gap: 6px; font-size: 16px }
-  .supplies small, .supplies b { font-size: 11px }
-  .supplies b { max-width: 80px }
+  .supplies { grid-template-columns: 1fr; gap: 5px; padding-bottom: 6px }
+  .supply-item { padding: 6px 8px; gap: 8px; flex-wrap: wrap }
+  .supply-copy { font-size: 16px; flex: 1 1 150px }
+  .supply-copy small, .supply-btn { font-size: 11px }
+  .supply-btn { min-height: 30px; padding: 0 7px }
 }
 
 #campaign { white-space: nowrap; width: max(22vw, 11.5em) }
@@ -577,43 +593,145 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   .vendor small { font-size: 10px }
 }
 [data-mode=hangar] #dialog:has(.vendor) { scroll-padding-top: 155px }
-.trade { display: grid; position: relative }
-.trade .gear { grid-template-rows: 1fr 32px }
-.trade .sell {
-  position: absolute; right: 11px; bottom: 11px; min-height: 32px; padding: 0 7px;
-  font: 600 12px 'IBM Plex Mono', monospace; letter-spacing: 0; white-space: nowrap;
-  color: #8df1c8; background: #0c2b32; border-color: #427769;
+.vendor:has(.airframe) { grid-template-columns: 136px 1fr 200px }
+.airframe {
+  border-left: 1px solid #35586e;
+  background: linear-gradient(180deg, #061321, #091b2d);
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 6px 9px 5px; min-width: 0;
 }
-@media (min-width: 651px) and (max-width: 800px) and (max-height: 880px) {
-  .trade .sell { right: 9px; bottom: 7px }
+.airframe-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  font: 600 10px/1 'IBM Plex Mono', monospace; letter-spacing: .03em;
+}
+.airframe-state { color: #8cb2c7 }
+.airframe-state[data-preview=true] { color: #ffb36b }
+.airframe-dps { color: var(--ice); white-space: nowrap }
+.airframe-view { display: grid; place-items: center; gap: 1px }
+.airframe-scope { width: 180px; height: 56px; display: block }
+.airframe-mount {
+  display: block; text-align: center;
+  font: 600 9.5px/1.1 'IBM Plex Mono', monospace; color: #a9cbe0;
+  text-transform: none; white-space: nowrap;
+}
+.rack-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding-top: 4px; border-top: 1px solid #213e53;
+  font: 600 9.5px/1 'IBM Plex Mono', monospace; color: #89afc4;
+}
+.rack-pips { display: flex; gap: 2px }
+.rack-pips i {
+  font-style: normal; width: 16px; height: 15px; display: grid; place-items: center;
+  font-size: 9.5px; border: 1px solid #20384c; color: #4e6c82; background: #05101b;
+}
+.rack-pips i[data-state=cycle] { color: var(--ice); border-color: #3b7a94; background: #0c273b }
+.rack-pips i[data-state=equipped] { color: #091420; background: var(--ice); border-color: #c8f7ff }
+.rack-pips i[data-state=stowed] { color: #8ba2b5; border-style: dashed; border-color: #486175; background: transparent }
+
+.gear-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px;
+  background: #0b192bf2; border: 1px solid #354c64; position: relative;
+  transition: border-color .14s ease-out, background-color .14s ease-out;
+}
+.gear-card[data-clickable=true] { cursor: pointer }
+@media (hover: hover) {
+  .gear-card[data-clickable=true]:hover { border-color: #8ebcd8; background: #10243a }
+}
+.gear-card[data-active=true] {
+  border-color: var(--ice);
+  background: linear-gradient(180deg, #13334c, #0c2236);
+  box-shadow: inset 0 2px 0 var(--ice);
+}
+.gear-card[data-stowed=true] { background: #081320eb; border-color: #273b4f }
+.gear-card[data-stowed=true] .gear-head canvas { opacity: .68 }
+.gear-card[data-locked=true] { background: #07121fe0; border-color: #223547 }
+.gear-card[data-locked=true] .gear-head canvas { opacity: .52; filter: saturate(.65) }
+.gear-head { display: grid; grid-template-columns: 48px 1fr; gap: 9px; align-items: center }
+.gear-head canvas { width: 48px; height: 48px; display: block; image-rendering: auto }
+.gear-heading { min-width: 0; display: grid; gap: 4px }
+.gear-name { color: #eff8ff; font: 800 18px/1.05 var(--heading); letter-spacing: .03em }
+.gear-card[data-locked=true] .gear-name { color: #9cb2c4 }
+.gear-tags { display: flex; flex-wrap: wrap; gap: 3px; align-items: center }
+.gear-tags span {
+  font: 600 9px/1 'IBM Plex Mono', monospace;
+  padding: 2px 4px; letter-spacing: 0; white-space: nowrap; border: 1px solid;
+}
+.tag-role { color: #bed8ea; background: #0f2538; border-color: #2e4e68 }
+.tag-dps { color: #ffca8a; background: #231a18; border-color: #6b462a }
+.gear-card[data-active=true] .tag-dps { color: var(--ice); background: #0a2436; border-color: #397591 }
+.tag-surge { color: #dfc6ff; background: #1d1336; border-color: #7c58ba }
+.tag-surge[data-ready=true] { color: #f6edff; background: #37206b; border-color: #c38eff }
+#content .gear-desc {
+  margin: 0; grid-column: auto;
+  font: 600 11.5px/1.34 'IBM Plex Mono', monospace;
+  color: #b5c8d7; text-transform: none; letter-spacing: 0;
+}
+.gear-card[data-locked=true] .gear-desc { color: #8da3b5 }
+.gear-actions { margin-top: auto; padding-top: 3px; display: flex; gap: 4px; align-items: stretch }
+.gear-btn {
+  min-height: 30px; padding: 0 7px; white-space: nowrap;
+  font: 600 11px/1 'IBM Plex Mono', monospace; letter-spacing: 0;
+}
+.gear-btn.equip { flex: 1; background: #15334c; border-color: #5a92b5; color: #ebf8ff }
+.gear-btn.equip:disabled { background: #0d2a3f; border-color: var(--ice); color: var(--ice) }
+.gear-btn.stow { background: #0c2235; border-color: #3b637f; color: #9be7fb; padding: 0 6px }
+.gear-btn.stow[data-stowed=true] { background: #091523; border-style: dashed; border-color: #496075; color: #8ea5b9 }
+.gear-btn.sell { background: #0c2b32; border-color: #427769; color: #8df1c8; padding: 0 6px }
+.gear-btn.sell[data-surge-loss=true] { background: #1b1833; border-color: #8f6ec2; color: #e2caff }
+.gear-btn.buy { flex: 1; background: #2b1d15; border-color: #ea833b; color: #ffc58a }
+.gear-btn.swap {
+  flex: 1; background: #212116; border-color: #b79c45; color: #ffe38f;
+  font-size: 10.5px; padding: 0 5px; overflow: hidden; text-overflow: ellipsis;
+}
+.gear-btn.locked {
+  flex: 1; background: #081422; border-color: #22374b; color: #879eb1;
+  font-size: 10.5px; padding: 0 5px;
+}
+
+@media (max-width: 760px) {
+  .vendor:has(.airframe) { grid-template-columns: 24% 1fr }
+  .airframe {
+    grid-column: 1 / -1; border-left: 0; border-top: 1px solid #35586e;
+    flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 10px;
+  }
+  .airframe-view { display: none }
+  .rack-bar { border-top: 0; padding-top: 0; margin-left: auto }
 }
 @media (max-width: 650px) {
-  [data-mode=hangar] .trade .gear { grid-template-columns: 40px 1fr; row-gap: 2px; padding: 6px }
-  .trade .gear canvas { grid-area: 1 / 1 / 3 / 2 }
-  .trade .gear b { grid-area: 2 / 2 }
-  .trade .sell { right: 7px; bottom: 7px }
-}
-@media (min-width: 801px) and (max-width: 910px) {
-  .trade .gear b, .trade .sell { font-size: 11px }
-  .trade .sell { padding: 0 4px }
+  .gear-card { padding: 7px 8px; gap: 4px }
+  .gear-head { grid-template-columns: 40px 1fr; gap: 7px }
+  .gear-head canvas { width: 40px; height: 40px }
+  .gear-name { font-size: 16px }
+  #content .gear-desc { font-size: 11px; line-height: 1.25 }
+  .gear-btn { min-height: 28px; font-size: 10.5px }
 }
 @media (min-width: 801px) {
-  [data-mode=hangar] .panel { width: min(100%, 950px) }
-  [data-mode=hangar] #content { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  [data-mode=hangar] .panel,
+  [data-mode=hangar] .panel:has(#terminal:not([hidden])) { width: min(100%, 980px) }
+  [data-mode=hangar] #content { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px }
   [data-mode=hangar] #content .gear { grid-column: auto; grid-template-columns: 40px 1fr; gap: 4px 7px; padding: 8px; font-size: 16px }
   [data-mode=hangar] #content .gear canvas { grid-area: 1 / 1 }
   [data-mode=hangar] #content .gear b { grid-area: 2 / 1 / 3 / 3; font-size: 11px }
+  .gear-card { padding: 8px }
+  .gear-head { grid-template-columns: 44px 1fr; gap: 6px }
+  .gear-head canvas { width: 44px; height: 44px }
+  .gear-name { font-size: 17px }
+  .gear-btn { padding: 0 5px; font-size: 10.5px }
 }
-@media (min-width: 801px) and (max-height: 780px) {
-  [data-mode=hangar] .panel { padding: 14px 20px }
-  [data-mode=hangar] #dialog { padding: 60px 10px 8px }
+@media (min-width: 801px) and (max-height: 800px) {
+  [data-mode=hangar] .panel,
+  [data-mode=hangar] .panel:has(#terminal:not([hidden])) { padding: 14px 20px }
+  [data-mode=hangar] #dialog { padding: 56px 10px 8px }
   [data-mode=hangar] #terminal { margin: 6px 0 10px }
   [data-mode=hangar] #terminal button { font-size: 30px }
-  .monitor { min-height: 90px }
+  .monitor { min-height: 92px }
+  .airframe-scope { height: 50px; width: 150px }
   .transmission { padding: 5px 12px }
   .supplies { padding-bottom: 6px }
-  .supplies button { padding-block: 5px }
-  [data-mode=hangar] #content .gear { padding-block: 6px }
+  .supply-item { padding-block: 5px }
+  .gear-card { padding: 7px 8px; gap: 4px }
+  #content .gear-desc { font-size: 11px; line-height: 1.24 }
+  .gear-btn { min-height: 27px }
   [data-mode=hangar] #actions { margin-top: 10px }
 }
 @media (max-width: 720px) {

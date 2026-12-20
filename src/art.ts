@@ -916,3 +916,212 @@ export function weapon(name: Loadout | 'horizon'): HTMLCanvasElement {
     for (const y of [42, 45, 48]) b(accent, 24, y, 8, 2)
   })
 }
+
+export function drawAirframe(
+  canvas: HTMLCanvasElement,
+  loadout: Loadout,
+  options: { horizon?: boolean; surge?: boolean; previewHorizon?: boolean } = {},
+) {
+  const w = 180, h = 60, scale = 2
+  if (canvas.width !== w * scale || canvas.height !== h * scale) {
+    canvas.width = w * scale
+    canvas.height = h * scale
+  }
+  const ctx = canvas.getContext('2d')!
+  ctx.save()
+  ctx.setTransform(scale, 0, 0, scale, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+
+  const cx = w / 2, cy = 40
+  // Tactical scope grid & range rings
+  ctx.strokeStyle = '#7ed8f71a'
+  ctx.lineWidth = 1
+  for (const r of [18, 34, 52]) {
+    ctx.beginPath()
+    ctx.arc(cx, cy - 3, r, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  ctx.beginPath()
+  ctx.moveTo(cx, 2)
+  ctx.lineTo(cx, h - 2)
+  ctx.moveTo(10, cy - 3)
+  ctx.lineTo(w - 10, cy - 3)
+  ctx.stroke()
+
+  if (options.horizon || options.previewHorizon) {
+    const active = Boolean(options.previewHorizon)
+    const grad = ctx.createRadialGradient(cx, 22, 2, cx, 22, active ? 25 : 18)
+    grad.addColorStop(0, active ? '#09051cee' : '#09051caa')
+    grad.addColorStop(.55, active ? '#8862f888' : '#7351dd44')
+    grad.addColorStop(.82, active ? '#82e9fc88' : '#82e9fc30')
+    grad.addColorStop(1, '#09051c00')
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    ctx.arc(cx, 22, active ? 25 : 18, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  const inner = loadout === 'laser' || loadout === 'salvo' || loadout === 'spread'
+  const cannonX = inner ? 5.8 : 13
+  const cannonY = inner ? cy - 13 : cy - 8
+
+  // Base Twin Cannon lanes (always active across all loadouts)
+  ctx.save()
+  ctx.setLineDash([3, 3])
+  ctx.strokeStyle = loadout === 'broadside' ? '#ffb01c99' : '#9deaff78'
+  ctx.lineWidth = 1.2
+  for (const side of [-1, 1]) {
+    ctx.beginPath()
+    ctx.moveTo(cx + side * cannonX, cannonY)
+    ctx.lineTo(cx + side * cannonX, 3)
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  // Weapon-specific hardpoint vectors
+  switch (loadout) {
+    case 'salvo':
+      for (const side of [-1, 1]) {
+        const rx = cx + side * 16.5
+        ctx.strokeStyle = '#ff963acc'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(rx, cy - 7)
+        ctx.lineTo(rx, 5)
+        ctx.stroke()
+        ctx.fillStyle = '#fff3b0'
+        ctx.fillRect(rx - 1.5, 4, 3, 4.5)
+      }
+      break
+    case 'laser':
+      for (const side of [-1, 1]) {
+        const lx = cx + side * 13
+        ctx.strokeStyle = '#3ca2ff55'
+        ctx.lineWidth = 5
+        ctx.beginPath()
+        ctx.moveTo(lx, cy - 9)
+        ctx.lineTo(lx, 1)
+        ctx.stroke()
+        ctx.strokeStyle = '#9beeff'
+        ctx.lineWidth = 1.8
+        ctx.beginPath()
+        ctx.moveTo(lx, cy - 9)
+        ctx.lineTo(lx, 1)
+        ctx.stroke()
+      }
+      break
+    case 'spread':
+      for (const side of [-1, 1]) {
+        ctx.strokeStyle = '#ffae52cc'
+        ctx.lineWidth = 1.5
+        for (const spread of [10, 22]) {
+          ctx.beginPath()
+          ctx.moveTo(cx + side * 16, cy - 4)
+          ctx.lineTo(cx + side * (16 + spread), 4)
+          ctx.stroke()
+        }
+      }
+      break
+    case 'rocket': {
+      const tx = cx + 21, ty = 10
+      ctx.strokeStyle = '#ff5b57cc'
+      ctx.lineWidth = 1.8
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 18)
+      ctx.quadraticCurveTo(cx + 2, 17, tx, ty)
+      ctx.stroke()
+      ctx.strokeStyle = '#ffb3ad'
+      ctx.lineWidth = 1.2
+      ctx.strokeRect(tx - 3.2, ty - 3.2, 6.4, 6.4)
+      break
+    }
+    case 'tracker': {
+      const tx = cx - 24, ty = 11
+      ctx.strokeStyle = '#c864ff55'
+      ctx.lineWidth = 4.5
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 19)
+      ctx.lineTo(tx, ty)
+      ctx.stroke()
+      ctx.strokeStyle = '#f3baff'
+      ctx.lineWidth = 1.6
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 19)
+      ctx.lineTo(tx, ty)
+      ctx.stroke()
+      ctx.strokeStyle = '#e79eff'
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.arc(tx, ty, 4, 0, Math.PI * 2)
+      ctx.stroke()
+      break
+    }
+    case 'eclipse':
+      ctx.strokeStyle = '#ffd065cc'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.arc(cx, cy - 3, 26, -Math.PI * .82, -Math.PI * .18)
+      ctx.stroke()
+      ctx.strokeStyle = '#7beeffaa'
+      ctx.lineWidth = 1.2
+      for (const dx of [-20, 0, 20]) {
+        ctx.beginPath()
+        ctx.moveTo(cx + dx * .45, cy - 25)
+        ctx.quadraticCurveTo(cx + dx * 1.1, 10, cx + dx * .8, 3)
+        ctx.stroke()
+      }
+      break
+    case 'broadside':
+      ctx.fillStyle = '#ffcc61'
+      ctx.beginPath()
+      ctx.arc(cx, 15, 2.8, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = '#ff9d2ecc'
+      ctx.lineWidth = 1.7
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(cx, 15)
+        ctx.lineTo(cx + side * 32, 7)
+        ctx.stroke()
+        ctx.fillStyle = '#ffe59e'
+        ctx.beginPath()
+        ctx.arc(cx + side * 32, 7, 2.1, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      break
+  }
+
+  // Airframe silhouette
+  const hull = sprite('jet')
+  const jw = 38, jh = 39
+  if (inner) {
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#d2e7fb'
+      ctx.fillRect(cx + side * cannonX - .75, cy - 15, 1.5, 4)
+    }
+  }
+  ctx.drawImage(hull, cx - jw / 2, cy - jh / 2 + 1, jw, jh)
+
+  // Hardpoint emitter dots on the airframe
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = '#ffcb68'
+    ctx.beginPath()
+    ctx.arc(cx + side * cannonX, cannonY, 1.7, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  if (loadout === 'laser' || options.surge) {
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = loadout === 'laser' ? '#7beeff' : '#48aaff88'
+      ctx.beginPath()
+      ctx.arc(cx + side * 13, cy - 8, loadout === 'laser' ? 2.1 : 1.4, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  if (loadout === 'tracker' || options.surge) {
+    ctx.fillStyle = loadout === 'tracker' ? '#f5bfff' : '#da76ff88'
+    ctx.beginPath()
+    ctx.arc(cx, cy - 18, loadout === 'tracker' ? 2.2 : 1.4, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}

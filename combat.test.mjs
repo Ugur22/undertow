@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Combat, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
-import { buySupply, supplies, missionLoan, outfit, price, readPilot, sell, settle, slots, stages } from './src/campaign.ts'
+import {
+  buySupply, sellSupply, supplies, equipment, missionLoan, outfit, price, readPilot, sell, settle,
+  slots, stages, isStowed, toggleStow, flightRack, tradeCandidate, trade,
+} from './src/campaign.ts'
 
 const tick = game => game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false })
 
@@ -906,6 +909,99 @@ test('an existing pilot can buy double laser and seekers before Wadi Rum and sur
   settle(pilot, 50, 'won', stages[3])
   assert.ok(outfit(pilot, 'campaign', 'tracker'))
   assert.ok(new Combat(pilot.equipped, stages[4], pilot).surgeReady)
+})
+
+test('every weapon exposes combat telemetry and marks the Laser Surge pair', () => {
+  const surgeSlots = []
+  for (const name of slots) {
+    const item = equipment[name]
+    assert.ok(item.role.length > 0 && item.dps.length > 0 && item.mount.length > 0)
+    if (item.surge) surgeSlots.push(name)
+  }
+  assert.deepEqual(surgeSlots, ['laser', 'tracker'])
+})
+
+test('stowing spare weapons trims the Q/E flight rack while preserving Laser Surge and save cleanliness', () => {
+  const pilot = readPilot('campaign', JSON.stringify({
+    bank: 400, best: 300, cleared: 4, bombs: 2, horizon: false,
+    owned: ['slug', 'salvo', 'laser', 'tracker', 'broadside'], equipped: 'laser',
+  }))
+  assert.equal(toggleStow(pilot, 'laser'), false)
+  assert.equal(toggleStow(pilot, 'eclipse'), false)
+  assert.ok(toggleStow(pilot, 'slug'))
+  assert.ok(toggleStow(pilot, 'salvo'))
+  assert.ok(toggleStow(pilot, 'tracker'))
+  assert.deepEqual(pilot.stowed, ['slug', 'salvo', 'tracker'])
+  assert.deepEqual(flightRack(pilot), ['laser', 'broadside'])
+  assert.deepEqual(flightRack(pilot, 'eclipse'), ['laser', 'eclipse', 'broadside'])
+  assert.ok(new Combat(pilot.equipped, stages[4], pilot).surgeReady)
+
+  const loaded = readPilot('campaign', JSON.stringify({
+    ...pilot, stowed: ['slug', 'laser', 'eclipse', 'tracker', 'invalid'],
+  }))
+  assert.deepEqual(loaded.stowed, ['slug', 'tracker'])
+
+  // Equipping a stowed weapon returns it to the active flight rack
+  assert.ok(outfit(loaded, 'campaign', 'tracker'))
+  assert.equal(isStowed(loaded, 'tracker'), false)
+  assert.deepEqual(loaded.stowed, ['slug'])
+
+  // Selling the equipped weapon falls back to Twin cannon and unstows it, leaving no empty stowed key
+  assert.ok(sell(loaded, 'campaign', 'tracker'))
+  assert.equal(loaded.equipped, 'slug')
+  assert.equal(isStowed(loaded, 'slug'), false)
+  assert.equal('stowed' in loaded, false)
+})
+
+test('unused campaign nukes can be refunded one at a time without affecting Arcade or Event Horizon', () => {
+  const campaign = readPilot('campaign')
+  campaign.bank = 75
+  assert.equal(sellSupply(campaign, 'campaign', 'bomb'), false)
+  assert.ok(buySupply(campaign, 'campaign', 'bomb'))
+  assert.ok(buySupply(campaign, 'campaign', 'bomb'))
+  assert.equal(campaign.bombs, 2)
+  assert.equal(campaign.bank, 25)
+  assert.ok(sellSupply(campaign, 'campaign', 'bomb'))
+  assert.equal(campaign.bombs, 1)
+  assert.equal(campaign.bank, 50)
+  campaign.horizon = true
+  assert.equal(sellSupply(campaign, 'campaign', 'horizon'), false)
+
+  const arcade = readPilot('arcade')
+  arcade.bank = 200
+  assert.ok(buySupply(arcade, 'arcade', 'bomb'))
+  assert.equal(sellSupply(arcade, 'arcade', 'bomb'), false)
+  assert.equal(arcade.bombs, 1)
+})
+
+test('campaign trade-in swaps a single refundable gun, preserves Laser Surge partners, and respects mission locks', () => {
+  const pilot = readPilot('campaign', JSON.stringify({
+    bank: 150, best: 200, cleared: 3, bombs: 0, horizon: false,
+    owned: ['slug', 'rocket'], equipped: 'rocket',
+  }))
+  // Locked tier 4 weapons cannot be traded into early
+  assert.equal(tradeCandidate(pilot, 'campaign', 'eclipse'), undefined)
+  assert.equal(trade(pilot, 'campaign', 'eclipse'), undefined)
+  // Broadside (500 CR) is covered by 150 CR bank + 350 CR Seeker pods
+  assert.equal(tradeCandidate(pilot, 'campaign', 'broadside'), 'rocket')
+  assert.deepEqual(trade(pilot, 'campaign', 'broadside'), { from: 'rocket', net: -150 })
+  assert.equal(pilot.equipped, 'broadside')
+  assert.equal(pilot.bank, 0)
+  assert.deepEqual(pilot.owned, ['slug', 'broadside'])
+
+  // Trading down from Broadside (500 CR) to Scattergun (225 CR) refunds the +275 CR difference
+  assert.deepEqual(trade(pilot, 'campaign', 'spread'), { from: 'broadside', net: 275 })
+  assert.equal(pilot.equipped, 'spread')
+  assert.equal(pilot.bank, 275)
+
+  // Buying Tracking laser while owning Double laser + Seeker pods prefers trading Seeker pods so Surge unlocks
+  const surgePilot = readPilot('campaign', JSON.stringify({
+    bank: 50, best: 400, cleared: 4, bombs: 0, horizon: false,
+    owned: ['slug', 'laser', 'rocket'], equipped: 'laser',
+  }))
+  assert.equal(tradeCandidate(surgePilot, 'campaign', 'tracker'), 'rocket')
+  assert.deepEqual(trade(surgePilot, 'campaign', 'tracker'), { from: 'rocket', net: 0 })
+  assert.ok(new Combat(surgePilot.equipped, stages[4], surgePilot).surgeReady)
 })
 
 function fly(game, reaction = 10, noise = 0, seed = 1, evade = true) {

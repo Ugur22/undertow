@@ -30,15 +30,15 @@ export const stages = [
 export type Stage = typeof stages[number]
 
 export const equipment = {
-  slug: { unlock: 0, name: 'Twin cannon', cost: 0, info: 'Two rapid-fire guns.' },
-  salvo: { unlock: 0, name: 'Twin rockets', cost: 150, info: 'Two unguided rockets in parallel.' },
-  laser: { unlock: 3, name: 'Double laser', cost: 275, info: 'Twin blue beams pierce targets in two lanes.' },
-  spread: { unlock: 2, name: 'Scattergun', cost: 225, info: 'Adds angled fire to clear formations.' },
-  rocket: { unlock: 2, name: 'Seeker pods', cost: 350, info: 'Adds guided rockets for armored targets.' },
-  tracker: { unlock: 4, name: 'Tracking laser', cost: 350, info: 'Locks onto the nearest target ahead.' },
-  eclipse: { unlock: 4, name: 'Eclipse', cost: 650, info: 'Catch shots. Release at three arcs for a stronger burst and faster recharge.' },
-  broadside: { unlock: 3, name: 'Broadside', cost: 500, info: 'Cannon kills strike nearby enemies on both sides after 0.2s.' },
-} satisfies Record<Loadout, { unlock: number; name: string; cost: number; info: string }>
+  slug: { unlock: 0, name: 'Twin cannon', cost: 0, role: 'Ballistic', dps: '21 DPS', mount: 'Wing guns', info: 'Two rapid-fire guns.' },
+  salvo: { unlock: 0, name: 'Twin rockets', cost: 150, role: 'Ordnance', dps: '27 DPS', mount: 'Wing pods + inner guns', info: 'Two unguided rockets in parallel.' },
+  laser: { unlock: 3, name: 'Double laser', cost: 275, role: 'Piercing', dps: '29–36 DPS', mount: 'Wing beams + inner guns', surge: true, info: 'Twin blue beams pierce targets in two lanes.' },
+  spread: { unlock: 2, name: 'Scattergun', cost: 225, role: 'Crowd fan', dps: '32 DPS', mount: 'Wide barrels + inner guns', info: 'Adds angled fire to clear formations.' },
+  rocket: { unlock: 2, name: 'Seeker pods', cost: 350, role: 'Homing', dps: '25 DPS', mount: 'Nose pod + wing guns', info: 'Adds guided rockets for armored targets.' },
+  tracker: { unlock: 4, name: 'Tracking laser', cost: 350, role: 'Auto-lock', dps: '26 DPS', mount: 'Nose turret + wing guns', surge: true, info: 'Locks onto the nearest target ahead.' },
+  eclipse: { unlock: 4, name: 'Eclipse', cost: 650, role: 'Absorb + arc', dps: '21 + 60 BURST', mount: 'Aegis field + wing guns', info: 'Catch shots. Release at three arcs for a stronger burst and faster recharge.' },
+  broadside: { unlock: 3, name: 'Broadside', cost: 500, role: 'Flank chain', dps: '21 + 2×3 ARC', mount: 'Core rounds + wing guns', info: 'Cannon kills strike nearby enemies on both sides after 0.2s.' },
+} satisfies Record<Loadout, { unlock: number; name: string; cost: number; role: string; dps: string; mount: string; info: string; surge?: boolean }>
 export const slots = Object.keys(equipment) as Loadout[]
 export const bombCapacity = 5
 export const supplies = {
@@ -46,7 +46,10 @@ export const supplies = {
   horizon: { name: 'Event Horizon', campaign: 1050, arcade: 1500 },
 }
 export type Supply = keyof typeof supplies
-export type Pilot = { bombs: number; horizon: boolean; bank: number; owned: Loadout[]; equipped: Loadout; best: number; cleared: number }
+export type Pilot = {
+  bombs: number; horizon: boolean; bank: number; owned: Loadout[]; equipped: Loadout; best: number; cleared: number
+  stowed?: Loadout[]
+}
 export const storageKeys = { arcade: 'undertow.pilot.v1', campaign: 'undertow.campaign.v2' }
 export type Run = keyof typeof storageKeys
 const arcadePrices: Partial<Record<Loadout, number>> = { spread: 500, rocket: 750, tracker: 1000 }
@@ -54,6 +57,13 @@ const arcadePrices: Partial<Record<Loadout, number>> = { spread: 500, rocket: 75
 export function price(run: Run, name: Loadout) {
   if (run === 'arcade') return arcadePrices[name] ?? 0
   return equipment[name].cost
+}
+
+function cleanStowed(pilot: Pilot) {
+  if (!pilot.stowed) return
+  const next = slots.filter(name => pilot.owned.includes(name) && name !== pilot.equipped && pilot.stowed!.includes(name))
+  if (next.length) pilot.stowed = next
+  else delete pilot.stowed
 }
 
 export function readPilot(run: Run, raw: string | null = null): Pilot {
@@ -70,6 +80,10 @@ export function readPilot(run: Run, raw: string | null = null): Pilot {
     pilot.best = data.best
     pilot.owned = slots.filter(name => pilot.owned.includes(name) || data.owned.includes(name))
     if (pilot.owned.includes(data.equipped)) pilot.equipped = data.equipped
+    if (Array.isArray(data.stowed)) {
+      pilot.stowed = data.stowed.filter((item: unknown): item is Loadout => typeof item === 'string' && slots.includes(item as Loadout))
+      cleanStowed(pilot)
+    }
     if (run === 'campaign' && Number.isInteger(data.cleared) && data.cleared >= 0 && data.cleared <= stages.length) {
       pilot.cleared = data.cleared
     }
@@ -84,6 +98,31 @@ export function buySupply(pilot: Pilot, run: Run, item: Supply) {
   if (item === 'bomb') pilot.bombs++
   else pilot.horizon = true
   return true
+}
+
+export function sellSupply(pilot: Pilot, run: Run, item: Supply) {
+  if (run !== 'campaign' || item !== 'bomb' || pilot.bombs <= 0) return false
+  pilot.bombs--
+  pilot.bank += supplies.bomb.campaign
+  return true
+}
+
+export function isStowed(pilot: Pilot, name: Loadout) {
+  return Boolean(pilot.stowed?.includes(name))
+}
+
+export function toggleStow(pilot: Pilot, name: Loadout) {
+  if (!pilot.owned.includes(name) || pilot.equipped === name) return false
+  const stowed = new Set(pilot.stowed)
+  if (stowed.has(name)) stowed.delete(name)
+  else stowed.add(name)
+  pilot.stowed = [...stowed]
+  cleanStowed(pilot)
+  return true
+}
+
+export function flightRack(pilot: Pilot, loan?: Loadout) {
+  return slots.filter(name => name === loan || (pilot.owned.includes(name) && !isStowed(pilot, name)))
 }
 
 export function missionLoan(pilot: Pilot, stage?: Stage) {
@@ -104,6 +143,7 @@ export function outfit(pilot: Pilot, run: Run, name: Loadout) {
     pilot.owned.push(name)
   }
   pilot.equipped = name
+  cleanStowed(pilot)
   return true
 }
 
@@ -113,7 +153,33 @@ export function sell(pilot: Pilot, run: Run, name: Loadout) {
   pilot.owned = pilot.owned.filter(item => item !== name)
   if (pilot.equipped === name) pilot.equipped = 'slug'
   pilot.bank += refund
+  cleanStowed(pilot)
   return true
+}
+
+export function tradeCandidate(pilot: Pilot, run: Run, target: Loadout): Loadout | undefined {
+  if (run !== 'campaign' || pilot.owned.includes(target) || requiredMission(pilot, run, target)) return
+  const cost = price(run, target)
+  if (pilot.bank >= cost) return
+  const eligible = pilot.owned.filter(item => {
+    const refund = price(run, item)
+    return refund > 0 && pilot.bank + refund >= cost
+  })
+  if (!eligible.length) return
+  const keepLaser = 'surge' in equipment[target]
+    ? eligible.filter(item => !('surge' in equipment[item]))
+    : eligible
+  const pool = keepLaser.length ? keepLaser : eligible
+  if (pool.includes(pilot.equipped)) return pilot.equipped
+  return pool.sort((a, b) => price(run, a) - price(run, b))[0]
+}
+
+export function trade(pilot: Pilot, run: Run, target: Loadout) {
+  const from = tradeCandidate(pilot, run, target)
+  if (!from) return
+  const net = price(run, from) - price(run, target)
+  if (!sell(pilot, run, from) || !outfit(pilot, run, target)) return
+  return { from, net }
 }
 
 export function settle(pilot: Pilot, credits: number, outcome: 'won' | 'lost' | 'aborted', stage?: Stage) {

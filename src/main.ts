@@ -2,11 +2,15 @@
 import Phaser from 'phaser'
 import { briefings, defeats, radio, tips, victories, type Line } from './radio'
 import './style.css'
-import { sprite, sticker, weapon } from './art'
+import { drawAirframe, sprite, sticker, weapon } from './art'
 import { sound, enableAudio, toggleMute, setMusic, stopRadio } from './audio'
 import { campaignPortraitReward, Combat, horizontal, vertical, portraitReward, surgeDuration, type Loadout } from './combat'
 import { FlightView, screenWidth, screenHeight, rail } from './render'
-import { bombCapacity, buySupply, supplies, equipment, slots, stages, storageKeys, price, readPilot, outfit, requiredMission, missionLoan, sell, settle, type Run } from './campaign'
+import {
+  bombCapacity, buySupply, sellSupply, supplies, equipment, slots, stages, storageKeys, price,
+  readPilot, outfit, requiredMission, missionLoan, sell, settle, isStowed, toggleStow, flightRack,
+  tradeCandidate, trade, type Run,
+} from './campaign'
 
 type Mode = 'title' | 'flight' | 'paused' | 'result' | 'hangar' | 'help' | 'record' | 'route' | 'reset'
 const slotRange = '1–' + slots.length
@@ -187,12 +191,13 @@ function switchWeapon(name: Loadout) {
 function cycleWeapon(direction: number) {
   const index = slots.indexOf(mode === 'flight' ? game.loadout : pilot.equipped)
   const loan = mode === 'flight' ? missionLoan(pilot, game.stage) : undefined
+  const rack = flightRack(pilot, loan)
   for (let i = 1; i < slots.length; i++) {
     const name = slots[(index + direction * i + slots.length) % slots.length]
-    if (name !== loan && !pilot.owned.includes(name)) continue
+    if (!rack.includes(name)) continue
     if (mode === 'hangar') {
       equip(name)
-      return hangar(undefined, name)
+      return refreshHangar(undefined, name, 'equip-' + name)
     }
     return switchWeapon(name)
   }
@@ -317,36 +322,144 @@ function shopMonitor(receipt?: string, reply: Line = 'welcome') {
   let turn = 0
   screen.querySelector<HTMLButtonElement>('.talk')!.onclick = () => say(advice[turn++ % advice.length])
   say(reply)
-  return screen
+
+  const bay = document.createElement('div')
+  bay.className = 'airframe'
+  const head = document.createElement('div')
+  head.className = 'airframe-head'
+  const state = document.createElement('span')
+  state.className = 'airframe-state'
+  const dps = document.createElement('b')
+  dps.className = 'airframe-dps'
+  head.append(state, dps)
+
+  const scopeWrap = document.createElement('div')
+  scopeWrap.className = 'airframe-view'
+  const canvas = document.createElement('canvas')
+  canvas.className = 'airframe-scope'
+  canvas.setAttribute('aria-hidden', 'true')
+  const mount = document.createElement('small')
+  mount.className = 'airframe-mount'
+  scopeWrap.append(canvas, mount)
+
+  const rackBar = document.createElement('div')
+  rackBar.className = 'rack-bar'
+  const rackLabel = document.createElement('span')
+  rackLabel.textContent = 'Q/E'
+  const pips = document.createElement('div')
+  pips.className = 'rack-pips'
+  for (const [i, slot] of slots.entries()) {
+    const pip = document.createElement('i')
+    const owned = pilot.owned.includes(slot)
+    const stowed = owned && isStowed(pilot, slot)
+    pip.textContent = String(i + 1)
+    pip.dataset.state = slot === pilot.equipped ? 'equipped' : stowed ? 'stowed' : owned ? 'cycle' : 'empty'
+    pip.title = (i + 1) + ' · ' + equipment[slot].name + (slot === pilot.equipped ? ' (Equipped)'
+      : stowed ? ' (Stowed · skipped by Q/E)' : owned ? ' (In Q/E cycle)' : '')
+    pips.append(pip)
+  }
+  rackBar.append(rackLabel, pips)
+  bay.append(head, scopeWrap, rackBar)
+  screen.append(bay)
+
+  const hasSurge = run === 'arcade' || (pilot.owned.includes('laser') && pilot.owned.includes('tracker'))
+  function preview(target?: Loadout | 'horizon') {
+    if (target === 'horizon') {
+      state.textContent = pilot.horizon ? 'Installed' : 'Preview'
+      state.dataset.preview = String(!pilot.horizon)
+      dps.textContent = '90 BOSS · CLEAR'
+      mount.textContent = 'Singularity · 1× / flight'
+      drawAirframe(canvas, pilot.equipped, { horizon: pilot.horizon, surge: hasSurge, previewHorizon: true })
+      return
+    }
+    const loadout = target ?? pilot.equipped
+    const item = equipment[loadout]
+    const isPreview = loadout !== pilot.equipped
+    state.textContent = (isPreview ? 'Preview #' : 'Equipped #') + (slots.indexOf(loadout) + 1)
+    state.dataset.preview = String(isPreview)
+    dps.textContent = item.dps
+    mount.textContent = item.mount
+    drawAirframe(canvas, loadout, { horizon: pilot.horizon, surge: hasSurge })
+  }
+  preview()
+  return { screen, preview }
 }
 
-function supplyRack() {
+function refreshHangar(receipt?: string, reply?: Line, focusKey?: string) {
+  const scroll = el('dialog').scrollTop
+  const keepFocus = document.body.classList.contains('gamepad') || Boolean(document.querySelector(':focus-visible'))
+  hangar(receipt, reply)
+  el('dialog').scrollTop = scroll
+  if (!keepFocus || !focusKey) return
+  const target = el('content').querySelector<HTMLButtonElement>(`[data-focus="${focusKey}"]:enabled`)
+    ?? el('actions').querySelector<HTMLButtonElement>('button:enabled')
+  target?.focus({ preventScroll: true })
+}
+
+function supplyRack(preview: (target?: Loadout | 'horizon') => void) {
   const rack = document.createElement('div')
   rack.className = 'supplies'
   for (const item of ['bomb', 'horizon'] as const) {
     const cost = supplies[item][run]
     const nuke = item === 'bomb'
     const full = nuke ? pilot.bombs >= bombCapacity : pilot.horizon
-    const button = document.createElement('button')
-    button.dataset.supply = item
-    button.disabled = full || pilot.bank < cost
+    const card = document.createElement('div')
+    card.className = 'supply-item'
+    card.dataset.supply = item
     const caption = document.createElement('span')
+    caption.className = 'supply-copy'
     const info = document.createElement('small')
     caption.textContent = nuke ? 'Nukes · ' + pilot.bombs + '/' + bombCapacity : 'Event Horizon'
-    info.textContent = nuke ? 'X / Shift · Unused nukes carry over.' : 'H · Pull in foes and shots once per flight.'
+    info.textContent = nuke ? 'X / Shift · Double-tap for Hyper Blast.' : 'H · Pull in foes and shots once per flight.'
     caption.append(info)
-    const tag = document.createElement('b')
-    tag.textContent = full ? (nuke ? 'Full' : 'Installed') : (nuke ? 'Buy +1' : 'Unlock') + ' · ' + cost + ' CR'
-    button.append(nuke ? sprite('warhead') : weapon('horizon'), caption, tag)
-    button.onclick = () => {
-      const scroll = el('dialog').scrollTop
+
+    const actions = document.createElement('div')
+    actions.className = 'supply-actions'
+    if (nuke && run === 'campaign' && pilot.bombs > 0) {
+      const unload = document.createElement('button')
+      unload.type = 'button'
+      unload.className = 'supply-btn sell'
+      unload.dataset.focus = 'sell-bomb'
+      unload.textContent = '−1 · +' + cost
+      unload.title = 'Refund 1 unused nuke (+' + cost + ' CR)'
+      unload.setAttribute('aria-label', 'Sell 1 nuke for ' + cost + ' CR')
+      unload.onclick = e => {
+        e.stopPropagation()
+        if (!sellSupply(pilot, run, 'bomb')) return
+        save()
+        sound('select')
+        refreshHangar('Nuke unloaded (+' + cost + ' CR)', 'refund', pilot.bombs ? 'sell-bomb' : 'buy-bomb')
+      }
+      actions.append(unload)
+    }
+
+    const buy = document.createElement('button')
+    buy.type = 'button'
+    buy.className = 'supply-btn buy'
+    buy.dataset.focus = 'buy-' + item
+    buy.disabled = full || pilot.bank < cost
+    buy.textContent = full ? (nuke ? 'Full' : 'Installed') : (nuke ? '+1 · ' : 'Unlock · ') + cost + ' CR'
+    buy.onclick = e => {
+      e.stopPropagation()
       if (!buySupply(pilot, run, item)) return
       save()
       sound('select')
-      hangar(supplies[item].name + (nuke ? ' loaded' : ' installed') + ' (−' + cost + ' CR)', item)
-      el('dialog').scrollTop = scroll
+      refreshHangar(supplies[item].name + (nuke ? ' loaded' : ' installed') + ' (−' + cost + ' CR)', item, 'buy-' + item)
     }
-    rack.append(button)
+    actions.append(buy)
+
+    card.append(nuke ? sprite('warhead') : weapon('horizon'), caption, actions)
+    if (!buy.disabled) {
+      card.dataset.clickable = 'true'
+      card.onclick = () => buy.click()
+    }
+    if (!nuke) {
+      card.onpointerenter = () => preview('horizon')
+      card.onpointerleave = () => preview()
+      card.addEventListener('focusin', () => preview('horizon'))
+      card.addEventListener('focusout', () => preview())
+    }
+    rack.append(card)
   }
   return rack
 }
@@ -355,59 +468,193 @@ function hangar(receipt?: string, reply?: Line) {
   const campaign = run === 'campaign'
   if (campaign) panel('hangar', 'Karahan’s shop', 'Hangar computer', [['route', 'Flight plan'], ['launch', 'Launch · ' + stages[selected].place]])
   else panel('hangar', 'Choose weapon', 'Arcade · Breakwater', [['launch', 'Launch mission'], ['title', 'Main menu']])
-  el('content').append(shopMonitor(receipt, reply), supplyRack())
+  const { screen, preview } = shopMonitor(receipt, reply)
+  el('content').append(screen, supplyRack(preview))
+  const lasersOwned = Number(pilot.owned.includes('laser')) + Number(pilot.owned.includes('tracker'))
+
   for (const [index, name] of slots.entries()) {
     const cost = price(run, name)
-    const { info, name: title } = equipment[name]
+    const item = equipment[name]
+    const { info, name: title, role, dps } = item
     const owned = pilot.owned.includes(name)
+    const stowed = owned && isStowed(pilot, name)
     const mission = requiredMission(pilot, run, name)
     const active = name === pilot.equipped
-    const button = document.createElement('button')
-    button.className = 'gear'
-    button.dataset.active = String(active)
-    button.dataset.slot = name
-    button.disabled = active || !!mission || (!owned && pilot.bank < cost)
-    const caption = document.createElement('span')
-    const desc = document.createElement('small')
-    caption.textContent = (index + 1) + ' · ' + title
+    const swapFrom = !owned && !mission && pilot.bank < cost ? tradeCandidate(pilot, run, name) : undefined
+    const isSurgeGun = 'surge' in item
+
+    const card = document.createElement('article')
+    card.className = 'gear-card'
+    card.dataset.slot = name
+    card.dataset.active = String(active)
+    card.dataset.owned = String(owned)
+    card.dataset.stowed = String(stowed)
+    if (mission) card.dataset.locked = 'true'
+    card.onpointerenter = () => preview(name)
+    card.onpointerleave = () => preview()
+    card.addEventListener('focusin', () => preview(name))
+    card.addEventListener('focusout', () => preview())
+
+    const head = document.createElement('div')
+    head.className = 'gear-head'
+    const titleWrap = document.createElement('div')
+    titleWrap.className = 'gear-heading'
+    const nameEl = document.createElement('strong')
+    nameEl.className = 'gear-name'
+    nameEl.textContent = (index + 1) + ' · ' + title
+
+    const tags = document.createElement('div')
+    tags.className = 'gear-tags'
+    const roleTag = document.createElement('span')
+    roleTag.className = 'tag-role'
+    roleTag.textContent = role
+    const dpsTag = document.createElement('span')
+    dpsTag.className = 'tag-dps'
+    dpsTag.textContent = dps
+    tags.append(roleTag, dpsTag)
+    if (campaign && isSurgeGun) {
+      const surgeTag = document.createElement('span')
+      surgeTag.className = 'tag-surge'
+      surgeTag.dataset.ready = String(lasersOwned === 2)
+      surgeTag.textContent = lasersOwned === 2 ? '⚡ Surge' : lasersOwned === 1 ? '⚡ 1/2' : '⚡ Pair'
+      surgeTag.title = lasersOwned === 2
+        ? 'Laser Surge unlocked (press C in flight)'
+        : 'Own Double laser + Tracking laser to unlock Laser Surge'
+      tags.append(surgeTag)
+    }
+    titleWrap.append(nameEl, tags)
+    head.append(weapon(name), titleWrap)
+
+    const desc = document.createElement('p')
+    desc.className = 'gear-desc'
     desc.textContent = info
-    caption.append(desc)
-    const tag = document.createElement('b')
-    if (owned) tag.textContent = active ? 'Equipped' : 'Equip'
-    else if (mission) {
-      tag.className = 'requirement'
-      tag.textContent = 'Clear ' + mission.place + ' · ' + cost + '\u00a0CR'
+
+    const actions = document.createElement('div')
+    actions.className = 'gear-actions'
+    let primaryAction: HTMLButtonElement | undefined
+
+    if (owned) {
+      const equipBtn = document.createElement('button')
+      equipBtn.type = 'button'
+      equipBtn.className = 'gear-btn equip'
+      equipBtn.dataset.focus = 'equip-' + name
+      equipBtn.disabled = active
+      equipBtn.textContent = active ? 'Equipped' : 'Equip'
+      equipBtn.onclick = e => {
+        e.stopPropagation()
+        equip(name)
+        refreshHangar(title + ' equipped', name, campaign && cost ? 'sell-' + name : 'equip-' + name)
+      }
+      actions.append(equipBtn)
+      if (!active) {
+        primaryAction = equipBtn
+        const stowBtn = document.createElement('button')
+        stowBtn.type = 'button'
+        stowBtn.className = 'gear-btn stow'
+        stowBtn.dataset.focus = 'stow-' + name
+        stowBtn.dataset.stowed = String(stowed)
+        stowBtn.setAttribute('aria-pressed', String(!stowed))
+        stowBtn.textContent = stowed ? 'Stowed' : 'Q/E ✓'
+        stowBtn.title = stowed
+          ? 'Skipped by Q / E cycle · Still owned in hangar (click to include)'
+          : 'In Q / E weapon cycle (click to stow)'
+        stowBtn.onclick = e => {
+          e.stopPropagation()
+          if (!toggleStow(pilot, name)) return
+          save()
+          sound('select')
+          refreshHangar(title + (stowed ? ' added to Q/E cycle' : ' stowed from Q/E cycle'), undefined, 'stow-' + name)
+        }
+        actions.append(stowBtn)
+      }
+      if (campaign && cost > 0) {
+        const breaksSurge = isSurgeGun && lasersOwned === 2
+        const resale = document.createElement('button')
+        resale.type = 'button'
+        resale.className = 'gear-btn sell'
+        resale.dataset.focus = 'sell-' + name
+        if (breaksSurge) resale.dataset.surgeLoss = 'true'
+        resale.textContent = 'Sell +' + cost
+        resale.title = breaksSurge
+          ? 'Full refund (+' + cost + ' CR) · Disables Laser Surge'
+          : 'Full refund (+' + cost + ' CR)'
+        resale.setAttribute('aria-label', 'Sell ' + title + ' for ' + cost + ' CR' + (breaksSurge ? ' (disables Laser Surge)' : ''))
+        resale.onclick = e => {
+          e.stopPropagation()
+          if (!sell(pilot, run, name)) return
+          save()
+          sound('select')
+          const note = title + ' sold (+' + cost + ' CR)'
+            + (active ? ' · Twin cannon equipped' : '')
+            + (breaksSurge ? ' · Surge offline' : '')
+          refreshHangar(note, active ? 'reset' : 'refund', 'equip-' + name)
+        }
+        actions.append(resale)
+      }
+    } else if (mission) {
+      const locked = document.createElement('button')
+      locked.type = 'button'
+      locked.className = 'gear-btn locked'
+      locked.disabled = true
+      locked.textContent = 'Clear ' + mission.place + ' · ' + cost + '\u00a0CR'
+      actions.append(locked)
+    } else if (pilot.bank >= cost) {
+      const buyBtn = document.createElement('button')
+      buyBtn.type = 'button'
+      buyBtn.className = 'gear-btn buy'
+      buyBtn.dataset.focus = 'equip-' + name
+      buyBtn.textContent = 'Buy · ' + cost + ' CR'
+      buyBtn.onclick = e => {
+        e.stopPropagation()
+        const hadSurge = lasersOwned === 2
+        equip(name)
+        const unlockedSurge = campaign && !hadSurge && pilot.owned.includes('laser') && pilot.owned.includes('tracker')
+        refreshHangar(
+          title + ' equipped (−' + cost + ' CR)' + (unlockedSurge ? ' · Laser Surge unlocked' : ''),
+          name,
+          campaign && cost ? 'sell-' + name : 'equip-' + name,
+        )
+      }
+      primaryAction = buyBtn
+      actions.append(buyBtn)
+    } else if (swapFrom) {
+      const net = price(run, swapFrom) - cost
+      const delta = net >= 0 ? '+' + net : '−' + Math.abs(net)
+      const swapBtn = document.createElement('button')
+      swapBtn.type = 'button'
+      swapBtn.className = 'gear-btn swap'
+      swapBtn.dataset.focus = 'equip-' + name
+      swapBtn.textContent = 'Swap ' + equipment[swapFrom].name + ' · ' + delta + '\u00a0CR'
+      swapBtn.title = 'Trade in ' + equipment[swapFrom].name + ' (+' + price(run, swapFrom) + ' CR) for ' + title + ' (' + cost + ' CR)'
+      swapBtn.onclick = e => {
+        e.stopPropagation()
+        const res = trade(pilot, run, name)
+        if (!res) return
+        save()
+        sound('select')
+        refreshHangar(
+          title + ' equipped · Traded ' + equipment[res.from].name + ' (' + delta + ' CR)',
+          name,
+          'sell-' + name,
+        )
+      }
+      primaryAction = swapBtn
+      actions.append(swapBtn)
+    } else {
+      const shortBtn = document.createElement('button')
+      shortBtn.type = 'button'
+      shortBtn.className = 'gear-btn locked'
+      shortBtn.disabled = true
+      shortBtn.textContent = cost + ' CR · ' + (cost - pilot.bank) + ' short'
+      actions.append(shortBtn)
     }
-    else if (pilot.bank < cost) tag.textContent = cost + ' CR · ' + (cost - pilot.bank) + ' short'
-    else tag.textContent = 'Buy ' + cost + ' CR'
-    button.append(weapon(name), caption, tag)
-    button.onclick = () => {
-      const scroll = el('dialog').scrollTop
-      equip(name)
-      hangar(title + ' equipped' + (owned ? '' : ' (−' + cost + ' CR)'), name)
-      el('dialog').scrollTop = scroll
+
+    if (primaryAction) {
+      card.dataset.clickable = 'true'
+      card.onclick = () => primaryAction.click()
     }
-    if (!campaign || !owned || !cost) {
-      el('content').append(button)
-      continue
-    }
-    const trade = document.createElement('div')
-    trade.className = 'trade'
-    const resale = document.createElement('button')
-    resale.className = 'sell'
-    resale.textContent = 'Sell +' + cost + ' CR'
-    resale.setAttribute('aria-label', 'Sell ' + title + ' for ' + cost + ' CR')
-    resale.onclick = () => {
-      const scroll = el('dialog').scrollTop
-      if (!sell(pilot, run, name)) return
-      save()
-      sound('select')
-      hangar(title + ' sold (+' + cost + ' CR)' + (active ? ' · Twin cannon equipped' : ''),
-        active ? 'reset' : 'refund')
-      el('dialog').scrollTop = scroll
-    }
-    trade.append(button, resale)
-    el('content').append(trade)
+    card.append(head, desc, actions)
+    el('content').append(card)
   }
 }
 
@@ -648,7 +895,7 @@ window.addEventListener('keydown', e => {
     if (e.code === 'KeyX' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') bombPresses++
   } else if (mode === 'hangar' && slot && pilot.owned.includes(slot)) {
     equip(slot)
-    hangar(undefined, slot)
+    refreshHangar(equipment[slot].name + ' equipped', slot, run === 'campaign' && price(run, slot) ? 'sell-' + slot : 'equip-' + slot)
   } else if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
     if (mode === 'title') menu.find(button => button.classList.contains('primary'))?.click()
     else el('actions').querySelector('button')?.click()
