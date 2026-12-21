@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Combat, gateRow, laneX, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
+import { Combat, gateRow, laneX, columnRow, columnSites, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
 import { JetAttitude, jetBodyPoint, jetWingPoint } from './src/jetMotion.ts'
 import {
   buySupply, sellSupply, supplies, equipment, outfit, price, readPilot, sell, settle,
@@ -972,7 +972,7 @@ test('each boss activates a distinct second phase at half hull and an overdrive 
   for (const [index, stage] of stages.entries()) {
     if (index > 0) assert.ok(stage.hp > stages[index - 1].hp)
     // Redesigned bosses have their own phase tests below.
-    if (['strait'].includes(stage.terrain)) continue
+    if (['strait', 'hills'].includes(stage.terrain)) continue
     const game = new Combat('slug', stage)
     const boss = opponent('boss')
     game.enemies.push(boss)
@@ -1053,25 +1053,6 @@ test('a diagonal rail hits along its visible path only after the tip arrives', (
     assert.equal(game.hp, position === 'midpoint' ? 82 : 100, position)
     for (let i = 0; i < 6; i++) tick(game)
     assert.equal(game.hp, ['midpoint', 'target'].includes(position) ? 82 : 100, position)
-  }
-})
-
-test('Sandstorm fires from wing to nose to opposite wing and bombs cancel pending strikes', () => {
-  for (const cancel of [true, false]) {
-    const game = new Combat('slug', stages[3], { ...readPilot('campaign'), bombs: 1 })
-    game.enemies.push({ ...opponent('boss'), hp: 50 })
-    const cues = []
-    for (let i = 0; i < 240; i++) {
-      game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: cancel && i === 0 })
-      if (i === 0) assert.equal(game.rails.filter(r => r.countdown <= r.warning).length, 1)
-      for (const e of game.events) {
-        if (e.kind === 'charge' || e.kind === 'rail') cues.push([e.kind, Math.round(e.x - game.enemies[0].x)])
-      }
-    }
-    const sequence = [59, 0, -59].flatMap(x => [['charge', x], ['rail', x]])
-    // At detonation (1s), the nose gun has charged but hasn't fired.
-    assert.deepEqual(cues, cancel ? sequence.slice(0, 3) : sequence)
-    assert.equal(game.rails.length, 0)
   }
 })
 
@@ -1715,4 +1696,71 @@ test('in overdrive two lanes open and a toll boat plugs the one Gatekeeper cover
   const tug = game.enemies.find(e => e.kind === 'tug')
   assert.ok(tug)
   assert.ok(game.tollGate.open.some(lane => Math.abs(laneX(lane) - tug.x) < 30))
+})
+
+const sandstorm = (hp = 960) => {
+  const game = new Combat('slug', stages[3], { ...readPilot('campaign'), bombs: 1 })
+  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 960, nextVolley: Infinity }
+  game.enemies.push(boss)
+  for (let i = 0; i < 120 * 2.5; i++) idle(game)
+  return { game, boss }
+}
+
+test('four Citadel columns shelter the jet from curtain fire and cannot be flown through', () => {
+  const { game } = sandstorm()
+  assert.deepEqual(game.barriers.map(b => b.x), columnSites)
+  game.player.x = columnSites[1]
+  game.player.y = 536
+  game.shots.push({ kind: 'orb', weapon: 'bullet', x: columnSites[1], y: 250, vx: 0, vy: 200 })
+  for (let i = 0; i < 180; i++) idle(game)
+  assert.equal(game.hp, 100)
+  for (let i = 0; i < 120; i++) game.step(1 / 120, { dx: 0, dy: -1, fire: false, bomb: false })
+  assert.ok(game.player.y >= columnRow + 30 + 18)
+})
+
+test('Sandstorm mortars arc over the columns and only burst where they land', () => {
+  const { game, boss } = sandstorm()
+  game.player.x = columnSites[1]
+  boss.nextVolley = boss.age
+  idle(game)
+  game.shots = game.shots.filter(s => s.lobbed)
+  const shell = game.shots[0]
+  assert.ok(shell)
+  assert.ok(Math.abs(shell.land.x - columnSites[1]) < 1)
+  let landed = false
+  for (let i = 0; i < 120 * 1.3; i++) {
+    const before = game.hp
+    idle(game)
+    if (game.hp < before) assert.ok(game.events.some(e => e.kind === 'mortar'))
+    landed ||= game.events.some(e => e.kind === 'mortar')
+  }
+  assert.ok(landed)
+  assert.equal(game.hp, 84)
+})
+
+test('the demolition beam brings down the column nearest the jet and leaves two standing, then one in overdrive', () => {
+  const { game, boss } = sandstorm()
+  boss.hp = 400
+  game.invincible = 100
+  for (let i = 0; i < 120 * 20; i++) {
+    game.player.x = game.barriers[0]?.x ?? 240
+    idle(game)
+  }
+  assert.equal(game.barriers.length, 2)
+  assert.equal(game.rubble.length, 2)
+  boss.hp = 200
+  for (let i = 0; i < 120 * 12; i++) idle(game)
+  assert.equal(game.barriers.length, 1)
+})
+
+test('a nuke cancels the demolition and saves the column', () => {
+  const { game, boss } = sandstorm()
+  boss.hp = 400
+  idle(game)
+  assert.ok(game.barriers.some(b => b.doomed !== undefined))
+  game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: true })
+  for (let i = 0; i < 130; i++) idle(game)
+  assert.equal(game.rails.length, 0)
+  assert.ok(game.barriers.every(b => b.doomed === undefined))
+  assert.equal(game.barriers.length, 4)
 })

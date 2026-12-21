@@ -9,7 +9,7 @@ import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
 import {
   beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperDuration, nuclearBlast,
-  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate,
+  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate, citadel, mortarShell,
 } from './effects'
 
 export const rail = 16
@@ -134,6 +134,14 @@ export class FlightView {
         this.burst(x, y, 20, .21)
         break
       case 'hit': this.burst(x, y, 10, .14); break
+      case 'mortar':
+        this.shake = Math.max(this.shake, 3)
+        this.burst(x, y, 30, .4)
+        break
+      case 'topple':
+        this.shake = Math.max(this.shake, 6)
+        for (let i = 0; i < 5; i++) this.burst(x + (i - 2) * 6, y - 30 + i * 15, 22, .5, undefined, i * .06)
+        break
       case 'deflect':
         this.effects.push({ ...project({ x, y }), size: 9, duration: .12, life: .12, repair: true })
         break
@@ -655,6 +663,7 @@ export class FlightView {
     if (this.wreck) this.breakup(dt, game.stage)
     if (game.well) gravityWell(ctx, game.well, reducedMotion.matches)
     if (game.tollGate) tollGate(ctx, game.tollGate, time, reducedMotion.matches)
+    if (game.stage?.terrain === 'hills') citadel(ctx, game.barriers, game.rubble, game.enemies.find(e => e.kind === 'boss')?.age ?? 0, time, reducedMotion.matches)
     for (const item of game.pickups) {
       const { x, y } = project(item)
       if (item.kind === 'life') {
@@ -878,6 +887,10 @@ export class FlightView {
     }
     for (const shot of game.shots) {
       if (shot.kind !== 'orb') continue
+      if (shot.fuse !== undefined) {
+        mortarShell(ctx, shot, time)
+        continue
+      }
       const { x, y } = project(shot)
       const heading = Math.atan2(-shot.vx * horizontal, shot.vy * vertical)
       if (shot.guidance !== undefined || shot.weapon === 'missile') {

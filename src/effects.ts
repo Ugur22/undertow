@@ -1,7 +1,7 @@
 import {
   horizonCore, horizonScale, type Well, eclipseDuration, eclipseRadius, horizonDuration, horizontal,
   railCharge, railDuration, railHalfWidth, railPath, vertical, type Combat, type RailTint,
-  gateLanes, gateRow, laneWidth, type TollGate,
+  gateLanes, gateRow, laneWidth, type TollGate, type Barrier, type Shot, columnRow, mortarRadius,
 } from './combat'
 
 const fireFrames: HTMLCanvasElement[] = []
@@ -567,4 +567,69 @@ export function tollGate(ctx: CanvasRenderingContext2D, gate: TollGate, time: nu
   }
   ctx.fillStyle = '#16202f'
   for (let lane = 0; lane <= gateLanes; lane++) ctx.fillRect(lane * w - 3, y - h / 2 - 4, 6, h + 8)
+}
+
+// Citadel columns: sandstone shafts with a capital and base. A doomed column glows before it falls.
+export function citadel(ctx: CanvasRenderingContext2D, columns: Barrier[], rubble: { x: number }[], age: number, time: number, reduced: boolean) {
+  const rise = reduced ? 1 : Math.min(1, Math.max(0, (age - 1.4) / .7))
+  for (const { x } of rubble) {
+    const cx = x * horizontal, y = (columnRow + 22) * vertical
+    ctx.fillStyle = '#5b4026'
+    for (let i = 0; i < 5; i++) ctx.fillRect(cx - 24 + i * 10, y - (i % 3) * 5, 14, 9 + (i % 2) * 4)
+    ctx.fillStyle = '#c9a26a'
+    for (let i = 0; i < 4; i++) ctx.fillRect(cx - 20 + i * 11, y - 3 - (i % 2) * 6, 9, 4)
+  }
+  for (const b of columns) {
+    if (b.style !== 'column') continue
+    const cx = b.x * horizontal, w = b.w * horizontal, h = b.h * vertical * 2 * rise
+    const bottom = (b.y + b.h) * vertical, top = bottom - h
+    ctx.fillStyle = '#00000044'
+    ctx.fillRect(cx - w + 6, bottom - 2, w * 2 + 8, 8)
+    ctx.fillStyle = '#7b5a35'
+    ctx.fillRect(cx - w + 2, top + 6, w * 2 - 4, h - 12)
+    ctx.fillStyle = '#d8b47a'
+    ctx.fillRect(cx - w + 4, top + 6, w - 4, h - 12)
+    ctx.fillStyle = '#a98350'
+    for (let i = 1; i < 4; i++) ctx.fillRect(cx - w + 2 + i * w / 2, top + 8, 1.5, h - 16)
+    ctx.fillStyle = '#e9cf9c'
+    ctx.fillRect(cx - w - 3, top, w * 2 + 6, 7)
+    ctx.fillRect(cx - w - 1, bottom - 6, w * 2 + 2, 6)
+    ctx.fillStyle = '#8a6438'
+    ctx.fillRect(cx - w - 3, top + 6, w * 2 + 6, 2)
+    if (b.doomed !== undefined) {
+      const pulse = reduced ? .8 : .55 + .45 * Math.sin(time * 22)
+      ctx.globalAlpha = pulse
+      glow(ctx, '#ff6a1c', cx, (top + bottom) / 2, w * 4, h * 1.4)
+      ctx.globalAlpha = 1
+    }
+  }
+}
+
+// A mortar shell climbs and falls along its arc; the ring on the ground marks where it will burst.
+export function mortarShell(ctx: CanvasRenderingContext2D, shot: Shot & { fuse?: number; flight?: number; land?: { x: number; y: number } }, time: number) {
+  if (shot.fuse === undefined || !shot.flight || !shot.land) return
+  const k = 1 - shot.fuse / shot.flight
+  const lx = shot.land.x * horizontal, ly = shot.land.y * vertical
+  const r = mortarRadius * horizontal
+  ctx.strokeStyle = k > .7 && Math.floor(time * 16) % 2 ? '#ffffff' : '#ff8a2a'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.arc(lx, ly, r, 0, tau)
+  ctx.stroke()
+  ctx.fillStyle = '#ff6a1c22'
+  ctx.beginPath()
+  ctx.arc(lx, ly, r * k, 0, tau)
+  ctx.fill()
+  const x = shot.x * horizontal, y = shot.y * vertical - Math.sin(Math.PI * k) * 70
+  ctx.fillStyle = '#0000004d'
+  ctx.beginPath()
+  ctx.ellipse(shot.x * horizontal, shot.y * vertical, 6, 3, 0, 0, tau)
+  ctx.fill()
+  glow(ctx, '#ff5a1c', x, y, 22)
+  ctx.fillStyle = '#2a1608'
+  ctx.beginPath()
+  ctx.arc(x, y, 5, 0, tau)
+  ctx.fill()
+  ctx.fillStyle = '#ffb35a'
+  ctx.fillRect(x - 1.5, y - 3, 3, 3)
 }

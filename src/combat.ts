@@ -10,7 +10,11 @@ type SwarmShot = Projectile & { kind: 'swarm'; target: Enemy; age: number; fan: 
 type Round = Projectile & {
   kind: 'slug' | 'salvo' | 'spread' | 'droneBolt' | 'orb'
   guidance?: number
+  // A lobbed shell flies over barriers and the jet, then bursts where it lands when its fuse runs out.
   lobbed?: boolean
+  fuse?: number
+  flight?: number
+  land?: Point
   weapon?: HostileWeapon
   accel?: number
   maxSpeed?: number
@@ -19,7 +23,11 @@ export type Shot = Round | SwarmShot
 export type Well = Point & { age: number }
 type Beam = { offset: number; to?: Point; stop?: number; life: number }
 // Barriers are axis-aligned boxes (half extents) that stop rounds from both sides; lobbed shells pass over them.
-export type Barrier = Point & { w: number; h: number; style: 'shutter' | 'column' }
+export type Barrier = Point & { w: number; h: number; style: 'shutter' | 'column'; doomed?: number }
+// Sandstorm's Citadel: four columns shelter the jet from his curtain fire until he brings them down.
+export const columnRow = 440
+export const columnSites = [84, 188, 292, 396]
+export const mortarRadius = 34
 // Gatekeeper's Toll Gate: six steel shutters span the strait, and only the open lanes let rounds through.
 export const gateRow = 300
 export const gateLanes = 6
@@ -41,7 +49,7 @@ export type Rail = {
   segment?: boolean
 }
 type CombatEvent = Point & {
-  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma' | 'enrage' | 'deflect'
+  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma' | 'enrage' | 'deflect' | 'mortar' | 'topple'
   target?: Kind
   value?: number
   implosion?: boolean
@@ -563,6 +571,7 @@ export class Combat {
   rails: Rail[] = []
   barriers: Barrier[] = []
   tollGate?: TollGate
+  rubble: Point[] = []
   private playerVx = 0
   beams: Beam[] = []
   eclipse = { charge: 0, captured: 0, cooldown: 0, rechargeTime: eclipseCooldown }
@@ -635,6 +644,14 @@ export class Combat {
     const previousY = p.y
     p.x = clamp(p.x + input.dx * flightSpeed * dt / horizontal, 26, 454)
     p.y = clamp(p.y + input.dy * flightSpeed * dt / vertical, this.tollGate ? gateRow + 44 : 42, 598)
+    for (const b of this.barriers) {
+      if (b.style !== 'column') continue
+      const dx = p.x - b.x, dy = p.y - b.y
+      const ox = b.w + 14 - Math.abs(dx), oy = b.h + 18 - Math.abs(dy)
+      if (ox <= 0 || oy <= 0) continue
+      if (ox < oy) p.x = clamp(p.x + (dx < 0 ? -ox : ox), 26, 454)
+      else p.y = clamp(p.y + (dy < 0 ? -oy : oy), 42, 598)
+    }
     if (dt > 0) {
       this.playerVx += ((p.x - previousX) / dt - this.playerVx) * (1 - Math.exp(-dt * 8))
       this.playerVelocity.x = clamp((p.x - previousX) * horizontal / (dt * flightSpeed), -1, 1)
@@ -672,7 +689,7 @@ export class Combat {
     if (input.horizon && this.horizonReady) {
       this.horizonUsed = true
       this.well = { x: 240, y: 280, age: 0 }
-      this.rails.length = 0
+      this.cancelRails()
       this.invincible = Math.max(this.invincible, horizonDuration + .35)
       this.emit('horizon', this.well)
     }
@@ -746,6 +763,7 @@ export class Combat {
       this.rails.length = 0
       this.barriers.length = 0
       this.tollGate = undefined
+      this.rubble.length = 0
       this.resetSwarm()
       this.well = undefined
       this.bomb = undefined
@@ -775,7 +793,7 @@ export class Combat {
     if (bomb.age < 1) return
     this.emit(bomb.link ? 'hyper' : 'bomb', bomb)
     this.bomb = undefined
-    this.rails.length = 0
+    this.cancelRails()
     this.shots = this.shots.filter(s => s.kind !== 'orb')
     for (const e of this.enemies) if (e.y >= 0 && e.hp > 0) this.damage(e, bomb.link ? 64 : 32, e, false, true)
   }
@@ -1293,7 +1311,8 @@ export class Combat {
       const u = paced * .58
       const stalk = sweep > 0 ? clamp((this.player.x - 240) * .22, -32, 32) * Math.min(1, sweep * .5) : 0
       e.x = clamp(240 + 114 * Math.sin(u + Math.sin(u * 1.7) * .38) + stalk, 96, 384)
-      e.y = -59 + entry * (162 + lunge) + Math.sin(t * 1.3) * 8
+      e.y = -59 + entry * (150 + lunge + fury * 34) + Math.sin(t * 1.3) * 8
+      this.advanceCitadel(e)
     } else if (terrain === 'lake') {
       const u = paced * .71
       e.x = 240 + 140 * Math.sin(u) ** 3
@@ -1320,6 +1339,31 @@ export class Combat {
       if (enraged && t >= (e.nextSpecial ?? 0)) this.bossSpecial(e, this.stage)
       if (this.wave >= this.waves.length) this.bossEscort(e)
     }
+  }
+
+  // Nukes and the Horizon cancel pending strikes, including a column that was about to be brought down.
+  private cancelRails() {
+    this.rails.length = 0
+    for (const b of this.barriers) b.doomed = undefined
+  }
+
+  private advanceCitadel(e: Enemy) {
+    if (e.age < 1.4) return
+    if (!this.barriers.length && !this.rubble.length) {
+      this.barriers = columnSites.map(x => ({ x, y: columnRow, w: 17, h: 30, style: 'column' as const }))
+    }
+    for (const column of this.barriers) {
+      if (column.doomed === undefined || e.age < column.doomed) continue
+      this.barriers = this.barriers.filter(b => b !== column)
+      this.rubble.push({ x: column.x, y: columnRow })
+      this.emit('topple', column)
+    }
+  }
+
+  private lob(x: number, y: number, target: Point, flight: number) {
+    const land = { x: clamp(target.x, 26, 454), y: clamp(target.y, 60, 598) }
+    this.shots.push({ kind: 'orb', weapon: 'plasma', x, y, vx: (land.x - x) / flight, vy: (land.y - y) / flight,
+      lobbed: true, fuse: flight, flight, land })
   }
 
   private advanceTollGate(e: Enemy, dt: number, level: number) {
@@ -1468,12 +1512,16 @@ export class Combat {
         }
         break
       case 'hills': {
-        const direction = x < 240 ? 1 : -1
-        const warning = overdrive ? .74 : .8
-        const step = overdrive ? .31 : .38
-        for (let i = 0; i < 3; i++) rail(i * 68 * direction, warning, i * step, (i - 1) * 59 * direction)
-        if (overdrive) this.missile(e.x, e.y + 35, 0)
-        e.nextSpecial = e.age + (overdrive ? 1.95 : 2.25)
+        // Demolition: the column sheltering the jet glows, then the beam brings it down and carries on behind it.
+        const standing = this.barriers.filter(b => b.doomed === undefined)
+        if (standing.length > (overdrive ? 1 : 2)) {
+          const column = standing.reduce((a, b) => Math.abs(a.x - this.player.x) < Math.abs(b.x - this.player.x) ? a : b)
+          const warning = overdrive ? .95 : 1.15
+          column.doomed = e.age + warning
+          this.rails.push({ boss: e, target: { x: column.x, y: column.y }, gun: 0, halfWidth: 13, damage: 18,
+            warning, countdown: warning, tint: 'amber' })
+        }
+        e.nextSpecial = e.age + (overdrive ? 3.4 : 4.4)
         break
       }
       case 'lake':
@@ -1594,32 +1642,18 @@ export class Combat {
         return
       }
       case 'hills': {
-        // Sandstorm: Sweeping Vulcan 20mm curtains, tri-turret Red Plasma + HVAP Sabots, and sequential Thermal Lasers.
-        e.nextVolley = e.age + (overdrive ? .44 : enraged ? .51 : .62)
-        if (canLaser && phase === 6) {
-          const dir = this.player.x < 240 ? 1 : -1
-          for (let i = 0; i < 2; i++) {
-            this.rails.push({
-              boss: e,
-              target: { x: clamp(this.player.x + i * 68 * dir, 30, 450), y: this.player.y },
-              gun: (i === 0 ? -59 : 0) * dir,
-              halfWidth: 12,
-              damage: 16,
-              warning: .88,
-              countdown: .88 + i * .36,
-              tint: 'amber',
-            })
-          }
+        // Sandstorm: a wingspan curtain the columns cast shadows in, and mortars that land behind cover.
+        e.nextVolley = e.age + (overdrive ? .72 : enraged ? .8 : .9)
+        const offset = e.volleys % 2 ? .5 : 0
+        const sweep = overdrive ? Math.sin(e.age * 1.4) * .32 : 0
+        for (let i = 0; i < 10; i++) {
+          const k = (i + offset) / 9.5 * 2 - 1
+          this.hostileShot('bullet', e.x + k * 84, y + 6, sweep + k * .62, overdrive ? 206 : 190)
         }
-        const sweep = Math.sin(phase * Math.PI / 4) * .68
-        this.fan(e.x, y + 6, sweep, overdrive ? 7 : 5, .22, overdrive ? 216 : 200, 'bullet')
-        const turretOffset = phase % 2 ? (phase % 4 === 1 ? -60 : 60) : 0
-        const gun = e.x + turretOffset
-        const gunAim = Math.atan2(this.player.x - gun, this.player.y - y)
-        if (phase % 2 === 0) {
-          this.fan(gun, y + 4, gunAim, overdrive ? 3 : 2, .24, 196, 'plasma')
-        } else {
-          this.fan(gun, y, gunAim, overdrive ? 3 : 2, .19, 246, 'sabot')
+        if (e.volleys % (overdrive ? 1 : enraged ? 2 : 3) === 0) {
+          const lead = { x: this.player.x + this.playerVx * .5, y: this.player.y }
+          this.lob(e.x, y, lead, overdrive ? 1.0 : 1.15)
+          this.emit('plasma', e)
         }
         return
       }
@@ -1699,6 +1733,15 @@ export class Combat {
     if (this.status !== 'playing') return false
     if (s.kind === 'swarm') return this.guideMissile(s, dt)
     if (s.kind === 'orb' && this.well) return !this.attract(this.well, s, dt, true)
+    if (s.kind === 'orb' && s.fuse !== undefined) {
+      s.x += dt * s.vx
+      s.y += dt * s.vy
+      s.fuse -= dt
+      if (s.fuse > 0) return true
+      this.emit('mortar', s)
+      if (Math.hypot(this.player.x - s.x, this.player.y - s.y) < mortarRadius) this.hurt(16)
+      return false
+    }
     if (s.guidance) {
       // Commit to the last heading before reaching the jet so a late turn evades the missile.
       s.guidance = this.player.y - s.y < 115 ? 0 : Math.max(0, s.guidance - dt)

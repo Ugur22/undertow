@@ -602,6 +602,13 @@ export function sound(kind: Sound, pan = 0, heavy = false) {
       if (heavy) detonate(.65, .67, .32, pan)
       break
     }
+    case 'mortar':
+      detonate(pitch * .9, .55, 0, pan)
+      break
+    case 'topple':
+      detonate(.58, .8, 0, pan)
+      play('lowpass', 420, 60, .9, .42, { hold: .2 })
+      break
     case 'hurt':
       play('lowpass', 2300, 270, .28, .59)
       play('bandpass', 690, 170, .42, .62, { delay: .035 })
