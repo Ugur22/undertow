@@ -11,6 +11,8 @@
   background: #070e1c;
   font: 600 14px 'IBM Plex Mono', monospace;
   --orange: #ff712f;
+  --hud-bg: #100e18ed;
+  --hud-text: #ffba7d;
   --ice: #82e9fc;
   --heading: 'Barlow Condensed', sans-serif;
 }
@@ -174,6 +176,17 @@ main {
   width: auto; height: var(--field-height); aspect-ratio: 632 / 480;
   box-shadow: 0 0 0 1px #89bed244,0 0 90px #000b;
 }
+#comms {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  width: max-content; max-width: min(92vw, 560px);
+  display: flex; gap: 10px; align-items: baseline;
+  padding: 7px 12px; pointer-events: none;
+  font-size: 14px; line-height: 1.35; color: #fff3dc;
+  background: var(--hud-bg); border-left: 3px solid var(--orange);
+}
+#comms[hidden], body:not([data-mode=flight]) #comms { display: none }
+#comms b { flex: none; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--hud-text) }
+@media (max-width: 620px) { #comms { font-size: 12px; bottom: 64px } }
 #field canvas { display: block; width: 100% !important; height: 100% !important; image-rendering: auto; touch-action: none }
 [data-mode=flight] nav { top: 6px; right: 8px }
 body:not([data-mode=title]) :is(#title,#controls) { display:none }
@@ -261,8 +274,8 @@ h2 { font: italic 900 clamp(36px,6vh,60px)/1 var(--heading); margin: 12px 0 22px
   margin-top: 3px;
   padding: 6px 8px;
   font-size: 11px;
-  color: #ffba7d;
-  background: #100e18ed;
+  color: var(--hud-text);
+  background: var(--hud-bg);
 }
 [data-mode=hangar] .panel { width: min(100%, 790px) }
 [data-mode=hangar] #content { grid-template-columns: repeat(2, minmax(0, 1fr)) }

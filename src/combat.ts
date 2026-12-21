@@ -29,7 +29,7 @@ export type Rail = {
   damage?: number
 }
 type CombatEvent = Point & {
-  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma'
+  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma' | 'enrage'
   target?: Kind
   value?: number
   implosion?: boolean
@@ -101,6 +101,9 @@ type Enemy = Point & {
   diveX?: number
   nextSpecial?: number
   specialCount?: number
+  phase?: number
+  rage?: number
+  level?: number
   nextEscort?: number
   burstLeft?: number
   nextBurst?: number
@@ -1052,7 +1055,7 @@ export class Combat {
         e.y += dt * scrollSpeed
         break
       case 'boss':
-        this.advanceBoss(e)
+        this.advanceBoss(e, dt)
         break
     }
     if (e.burstLeft && t >= (e.nextBurst ?? 0)) {
@@ -1180,46 +1183,54 @@ export class Combat {
     }
   }
 
-  private advanceBoss(e: Enemy) {
+  private advanceBoss(e: Enemy, dt: number) {
     const t = e.age
-    const overdrive = e.hp <= e.maxHp / 4
     const enraged = e.hp <= e.maxHp / 2
-    const pace = 1 + this.tier * .07 + (overdrive ? .24 : enraged ? .12 : 0)
-    const lunge = overdrive ? 20 : enraged ? 10 : 0
+    const level = e.hp <= e.maxHp / 4 ? 2 : enraged ? 1 : 0
+    if (level > (e.level ?? 0)) this.emit('enrage', e, level)
+    e.level = level
+    // Paths are functions of phase, so a phase-change speed-up must change the phase rate, not rescale
+    // elapsed time, and the extra reach must ease in; otherwise the boss jumps when hull crosses 1/2 or 1/4.
+    const rage = e.rage = (e.rage ?? 0) + clamp(level - (e.rage ?? 0), -dt * 1.5, dt * 1.5)
+    const surge = Math.min(1, rage)
+    const fury = Math.max(0, rage - 1)
+    const pace = 1 + this.tier * .07 + rage * .12
+    const lunge = rage * 10
     const entry = Math.min(1, (t * 88) / 167)
     const sweep = Math.max(0, t - 2)
+    const paced = e.phase = sweep > 0 ? (e.phase ?? 0) + dt * pace : 0
     const terrain = this.stage?.terrain
     if (terrain === 'strait') {
       // Gatekeeper: disciplined naval patrol that brakes into steady broadside stations.
-      const u = sweep * .72 * pace
+      const u = paced * .72
       const station = Math.sin(u) + .24 * Math.sin(3 * u)
-      e.x = 240 + (116 + (overdrive ? 10 : 0)) * clamp(station, -1.08, 1.08)
+      e.x = 240 + (116 + fury * 10) * clamp(station, -1.08, 1.08)
       e.y = -59 + entry * (164 + lunge) + Math.sin(t * 1.5) * 7
     } else if (terrain === 'valley') {
       // Kestrel: swooping raptor figure-8 canyon dives.
-      const u = sweep * .82 * pace
-      e.x = 240 + (136 + (overdrive ? 8 : 0)) * Math.sin(u)
-      const swoop = sweep > 0 ? Math.sin(u * 2) * (24 + (enraged ? 6 : 0)) : 0
+      const u = paced * .82
+      e.x = 240 + (136 + fury * 8) * Math.sin(u)
+      const swoop = sweep > 0 ? Math.sin(u * 2) * (24 + surge * 6) : 0
       e.y = -59 + entry * (168 + lunge) + swoop
     } else if (terrain === 'reef') {
       // Riptide: fluid tidal surge and ebb across reef currents.
-      const u = sweep * .68 * pace
+      const u = paced * .68
       e.x = 240 + 132 * Math.sin(u + Math.sin(u * 2) * .32)
-      const swell = sweep > 0 ? (1 - Math.cos(sweep * 1.45 * pace)) * 17 : 0
+      const swell = sweep > 0 ? (1 - Math.cos(paced * 1.45)) * 17 : 0
       e.y = -59 + entry * (154 + lunge) + swell
     } else if (terrain === 'hills') {
       // Sandstorm: heavy stalking siege platform that leans toward the player's sector.
-      const u = sweep * .58 * pace
+      const u = paced * .58
       const stalk = sweep > 0 ? clamp((this.player.x - 240) * .22, -32, 32) * Math.min(1, sweep * .5) : 0
       e.x = clamp(240 + 114 * Math.sin(u + Math.sin(u * 1.7) * .38) + stalk, 96, 384)
       e.y = -59 + entry * (162 + lunge) + Math.sin(t * 1.3) * 8
     } else if (terrain === 'lake') {
-      const u = sweep * .71 * pace
+      const u = paced * .71
       e.x = 240 + 140 * Math.sin(u) ** 3
       e.y = -59 + entry * (158 + lunge) + 35 * Math.sin(u) ** 2
     } else if (terrain === 'city') {
       // Nightfall: crisp autonomous vector-slides between tactical overwatch nodes.
-      const u = sweep * .78 * pace
+      const u = paced * .78
       const vector = Math.sin(u) + .32 * Math.sin(2 * u)
       e.x = clamp(240 + 118 * vector, 96, 384)
       const hover = sweep > 0 ? Math.cos(u * 2) * 14 : 0
@@ -1227,8 +1238,8 @@ export class Combat {
     } else {
       // Dreadnought (Arcade): heavy multi-engine warship sweep.
       const feint = Math.sin(sweep * 1.5) * .35
-      const span = Math.min(150, 134 + (overdrive ? 8 : 0))
-      e.x = 240 + span * Math.sin(sweep * .68 * pace + feint)
+      const span = Math.min(150, 134 + fury * 8)
+      e.x = 240 + span * Math.sin(paced * .68 + feint)
       e.y = Math.min(108 + lunge, -59 + t * 88) + Math.sin(t * 1.8) * 12
     }
     if (this.well) {

@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser'
-import { briefings, defeats, radio, tips, victories, type Line } from './radio'
+import { briefings, comms, defeats, preloadComms, radio, tips, transmit, victories, type Line } from './radio'
 import { drawAirframe, sprite, weapon } from './art'
-import { sound, enableAudio, toggleMute, setMusic, stopRadio } from './audio'
+import { sound, enableAudio, toggleMute, setMusic, stopRadio, radioBusy } from './audio'
 import { campaignPortraitReward, Combat, horizontal, vertical, portraitReward, swarmSize, surgeDuration, type Loadout } from './combat'
 import { FlightView, screenWidth, screenHeight, rail } from './render'
 import {
@@ -267,6 +267,7 @@ function route(announce = true) {
   station.className = 'station'
   station.innerHTML = '<span class="dialogue" lang="tr"></span>'
   brief.append(station)
+  preloadComms(comms[selected])
   radio(brief, startAudio)(briefings[selected], announce ? 'play' : 'ready')
   chart.append(brief)
   const loadout = document.createElement('button')
@@ -438,7 +439,8 @@ function supplyRack(preview: (target?: Loadout | 'horizon') => void) {
       if (!buySupply(pilot, run, item)) return
       save()
       sound('select')
-      refreshHangar(supplies[item].name + (permanent ? ' installed' : ' loaded') + ' (−' + cost + ' CR)', item, 'buy-' + item)
+      refreshHangar(supplies[item].name + (permanent ? ' installed' : ' loaded') + ' (−' + cost + ' CR)',
+        nuke && pilot.bombs > 1 ? 'ammo' : item, 'buy-' + item)
     }
     actions.append(buy)
 
@@ -464,6 +466,7 @@ function hangar(receipt?: string, reply?: Line) {
   if (campaign) panel('hangar', 'Karahan’s shop', 'Hangar computer', [['route', 'Flight plan'], ['launch', 'Launch · ' + stages[selected].place]])
   else panel('hangar', 'Choose weapon', 'Arcade · Breakwater', [['launch', 'Launch mission'], ['title', 'Main menu']])
   const { screen, preview } = shopMonitor(receipt, reply)
+  if (campaign) preloadComms(comms[selected])
   el('content').append(screen, supplyRack(preview))
   const lasersOwned = Number(pilot.owned.includes('laser')) + Number(pilot.owned.includes('tracker'))
 
@@ -687,6 +690,7 @@ function pause() {
 }
 
 let defeatTurn = 0
+let chatter: { line: Line; at: number }[] = []
 function debrief(id: Line, report: string | undefined, mode: 'play' | 'ready' | 'victory') {
   const template = el('debrief') as HTMLTemplateElement
   const screen = template.content.firstElementChild!.cloneNode(true) as HTMLElement
@@ -757,6 +761,7 @@ function act(action: string) {
       remaining = finish = 0
       changeMode('flight')
       view.draw(game, 0)
+      chatter = stage ? [{ line: comms[selected].launch, at: .9 }] : []
       break
     }
     case 'pause': pause(); break
@@ -1049,10 +1054,17 @@ class Mission extends Phaser.Scene {
       for (const event of game.events) {
         if (event.kind === 'horizon' || event.kind === 'collapse') showSupplies()
         if (event.kind === 'boss') setMusic('boss')
+        const line = !game.stage ? undefined
+          : event.kind === 'boss' ? comms[selected].arrival
+          : event.kind === 'enrage' && event.value === 1 ? comms[selected].enrage
+          : undefined
+        if (line) chatter.push({ line, at: game.time })
         if (event.kind === 'explode' && event.target === 'boss') setMusic('off')
         view.event(event)
       }
     }
+    // Lines wait their turn on the game clock, so pause holds them and none talks over another.
+    if (chatter[0] && game.time >= chatter[0].at && !radioBusy()) transmit(chatter.shift()!.line)
     if (surgeButton.dataset.state === 'active') showSurge()
     if (game.loadout === 'eclipse' || game.loadout === 'swarm') showWeaponState()
     if (!game.hp) view.burst(game.player.x, game.player.y, 74, .75)
@@ -1086,6 +1098,8 @@ if (import.meta.env.DEV && location.search === '?radio') {
     ['laser', 'laser · Double Laser (117 Hz)', 'Deep shop clip · sustained phrase ending'],
     ['tip1', 'tip1 · Shop Tip 1 (179 Hz)', 'Darkened 2.15 kHz comms LPF + 45.8% low-chest body'],
     ['welcome', 'welcome · Shop Greeting (178 Hz)', 'Default shop greeting · dark hangar radio'],
+    ['vatan', 'vatan · Van Briefing', 'Final mission briefing'],
+    ['ammo', 'ammo · Extra Nuke Bought', 'Shop reply from the second nuke on'],
     ['brief1', 'brief1 · Istanbul Briefing (210 Hz)', 'Mission 1 briefing · dark 2.15 kHz comms LPF'],
     ['win6', 'win6 · Return to Istanbul', 'Leveled dual-register finale debrief'],
   ]

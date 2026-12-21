@@ -1555,3 +1555,20 @@ if (process.env.CAMPAIGN_BALANCE) test('campaign balance across reaction speeds'
     assert.ok(wins.length > 0)
   }
 })
+
+test('bosses glide through the half and quarter hull phase changes instead of jumping', () => {
+  for (const stage of [...stages, undefined]) {
+    const game = new Combat('slug', stage)
+    const boss = { ...opponent('boss'), y: -59, age: 0, hp: 1000, maxHp: 1000, nextVolley: Infinity }
+    let largest = 0
+    for (let i = 0; i < 120 * 40; i++) {
+      boss.hp = i < 120 * 20 ? 1000 : i < 120 * 30 ? 480 : 240
+      const { x, y } = boss
+      boss.age += 1 / 120
+      game.advanceBoss(boss, 1 / 120)
+      game.rails.length = game.shots.length = 0
+      if (i > 120 * 2.2) largest = Math.max(largest, Math.hypot(boss.x - x, boss.y - y))
+    }
+    assert.ok(largest < 4, `${stage?.place ?? 'Arcade'} boss moved ${largest.toFixed(1)}px in one frame`)
+  }
+})

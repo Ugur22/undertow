@@ -154,6 +154,28 @@ export function toggleMute() {
   return muted
 }
 
+function loadRadio(clip: string, signal?: AbortSignal) {
+  const cached = radioCache.get(clip)
+  if (cached) return Promise.resolve(cached)
+  return fetch(clip, { signal })
+    .then(response => response.arrayBuffer())
+    .then(bytes => context.decodeAudioData(bytes))
+    .then(raw => {
+      const shaped = shapeRadio(raw)
+      radioCache.set(clip, shaped)
+      return shaped
+    })
+}
+
+// shapeRadio is a synchronous pass over every sample, so in-flight clips are shaped before takeoff.
+export function preloadRadio(clip: string) {
+  if (context && !radioCache.has(clip)) loadRadio(clip).catch(() => {})
+}
+
+export function radioBusy() {
+  return !!cancelRadio
+}
+
 export function stopRadio() {
   cancelRadio?.()
 }
@@ -175,18 +197,7 @@ export function playRadio(clip: string, afterVictory: boolean, update: (seconds:
     score?.bus.gain.setTargetAtTime(1, context.currentTime, .18)
     update(null)
   }
-  const cached = radioCache.get(clip)
-  const load = cached
-    ? Promise.resolve(cached)
-    : fetch(clip, { signal: request.signal })
-        .then(response => response.arrayBuffer())
-        .then(bytes => context.decodeAudioData(bytes))
-        .then(raw => {
-          const shaped = shapeRadio(raw)
-          radioCache.set(clip, shaped)
-          return shaped
-        })
-  load
+  loadRadio(clip, request.signal)
     .then(buffer => {
       if (request.signal.aborted) return
       score?.bus.gain.setTargetAtTime(.32, context.currentTime, .05)
