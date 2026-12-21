@@ -1,9 +1,11 @@
 import { sectionCache, sectionHeight, type Surface, type Route } from './landscapes/renderer'
+import { shoreWidth } from './landscapes/regionalPlans'
+import { focalOffset } from './landscapes/istanbul'
 import { istanbulArt } from './landscapes/istanbulArt'
-import { marineArt, primitives, seeded } from './landscapes/drawing'
-import { cityArt } from './cityscapes'
+import { primitives, seeded } from './landscapes/drawing'
+import { regionalRoutes } from './landscapes/regionalRoutes'
 import type { Stage } from './campaign'
-import { viewWidth as WIDTH, viewHeight as VIEW } from './combat'
+import { viewWidth as WIDTH, viewHeight as VIEW, scrollSpeed, vertical } from './combat'
 
 const HEIGHT = 3072
 
@@ -13,12 +15,7 @@ interface Point {
 }
 
 type Terrain = Stage['terrain'] | 'port'
-interface Landscape extends Surface {
-  terrain: Terrain
-  sites: { start: number; name: string }[]
-}
-
-let landscape: Landscape | undefined
+let landscape: Surface | undefined
 
 function* paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: () => number, ripples: Point[], top?: number) {
   // Legacy maps wrap. For routes, hash the absolute lattice row so adjacent
@@ -66,19 +63,26 @@ function* paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: (
   const sand = terrain === 'valley'
     ? [0x493237, 0x57403e, 0x674b45, 0x73554b, 0x805f50, 0x906c55, 0xa68065, 0xbd9370, 0xcda783]
     : [0x473b40, 0x514249, 0x5f4e4c, 0x72594e, 0x816659, 0x92755e, 0x9e8369, 0xb79c79, 0xcab28e]
+  const banks = terrain === 'reef' || terrain === 'lake' || terrain === 'city' ? terrain : undefined
+  const land = terrain === 'city'
+    ? [0x17273a, 0x1a2c40, 0x1f3047, 0x23354c, 0x293951, 0x303d54, 0x364158, 0x414960, 0x495268]
+    : [0x4e5447, 0x5e634b, 0x6c704f, 0x787856, 0x83825c, 0x908660, 0x9c916b, 0xaa9776, 0xb4a37b]
   let k = 0
   for (let local = 0; local < height; local++) {
     if (top !== undefined && local && local % 32 === 0) yield
     const y = top === undefined ? local : top - local
+    const t = (y - focalOffset) / (scrollSpeed * vertical)
+    const left = banks ? shoreWidth(banks, t, false) : 0
+    const right = banks ? WIDTH - shoreWidth(banks, t, true) : WIDTH
     for (let x = 0; x < WIDTH; x++) {
       const coast = Math.max(0, 1 - Math.min(x, WIDTH - x) / 150)
       const current = noise(x / 68, y, 96)
-      if (terrain === 'valley' || terrain === 'hills') {
+      if (terrain === 'valley' || terrain === 'hills' || x < left || x >= right) {
         const wind = noise(x / 190, y, 192)
         const grit = noise(x / 5, y, 3)
         const ridge = noise(x / 23 + wind * 8, y, 24)
         const shade = wind * 3 + current * 2 + ridge * 2 + grit + coast * 1.5
-        const rgb = sand[Math.min(8, Math.floor(shade))]
+        const rgb = (banks ? land : sand)[Math.min(8, Math.floor(shade))]
         data[k++] = rgb >> 16
         data[k++] = (rgb >> 8) & 255
         data[k++] = rgb & 255
@@ -101,7 +105,7 @@ function* paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: (
       data[k++] = 255
     }
   }
-  if (terrain !== 'reef' && terrain !== 'port') {
+  if (terrain !== 'port') {
     ctx.putImageData(pixels, 0, 0)
     return
   }
@@ -173,7 +177,7 @@ function* paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: (
   ctx.putImageData(pixels, 0, 0)
 }
 
-function buildLandscape(terrain: Terrain): Landscape {
+function buildPort(): Surface {
   const random = seeded(8723)
   const int = (max: number) => Math.floor(random() * max)
   const map = document.createElement('canvas')
@@ -195,7 +199,7 @@ function buildLandscape(terrain: Terrain): Landscape {
   const { box, line, oval } = pen
 
   // A looping map is built synchronously. Only route sections yield batches.
-  paintGround(terrain, ctx, random, ripples).next()
+  paintGround('port', ctx, random, ripples).next()
 
   let east = false
   function bank(right: boolean, draw: () => void) {
@@ -437,219 +441,20 @@ function buildLandscape(terrain: Terrain): Landscape {
       beacon(x, y - 6)
     }
   }
-
-  const { crossing } = marineArt({ ...pen, int }, beacon)
-
-  function uchisar(y: number) {
-    for (let i = 0; i < 54; i++) {
-      const x = 413 + int(184), row = y + 14 + int(98)
-      const w = 9 + int(14)
-      box(x + 3, row + 4, w, 15, '#40293899')
-      box(x, row, w, 14, '#9d624c')
-      box(x, row, w, 8, int(3) ? '#d9ac79' : '#ba7850')
-      box(x + 3, row + 9, 3, 5, '#5e3d3a')
-    }
-    for (const [x, base, height, radius] of [[521, 14, 105, 61], [475, 26, 142, 49], [443, 48, 77, 52], [507, 56, 90, 47]]) {
-      oval(x + 12, y + base + 9, radius, 14, '#47243273')
-      for (let dx = -radius; dx <= radius; dx++) {
-        const f = dx / radius
-        const ridge = Math.sin(dx * .38) * .12 + Math.cos(dx * .09) * .13
-        const h = Math.round(height * (1 - .84 * f ** 2 + ridge * .32) + int(4))
-        const top = y + base - h
-        const shade = Math.min(4, Math.max(0, Math.floor(2.4 - f * 2 + ridge * 6)))
-        box(x + dx, top, 1, h + Math.round(6 * (1 - f * f)), ['#643e39','#815044','#a57354','#bd9067','#d6ab7b'][shade])
-        box(x + dx, top, 1, 5 + int(5), '#e9c28c')
-        for (let j = 0; j < h / 5; j++) box(x + dx, top + int(h), 1, 2, '#54293444')
-      }
-      for (let i = 0; i < height / 7; i++) {
-        const dx = int(radius) - Math.floor(radius / 2)
-        const row = y + base - 10 - int(height * .63)
-        box(x + dx, row, 5, 7, '#c19368')
-        box(x + dx, row, 5, 5, '#482f32')
-        box(x + dx + 1, row - 1, 3, 2, '#482f32')
-      }
-    }
-  }
-
-  function duden(y: number) {
-    for (let x = 0; x < 166; x++) {
-      const rim = y - 42 + Math.round(9 * Math.sin(x / 34) - (x / 20) ** 2) + int(6)
-      const foot = rim + 81 + int(10)
-      box(x, foot, 1, 11, '#78b5a7')
-      box(x, rim, 1, foot - rim, ['#856052','#684f47','#967457','#624c48'][int(4)])
-      box(x, rim, 1, 9 + int(12), '#c3a576')
-      box(x, rim - 98, 1, 99, '#345847')
-      for (let i = 0; i < 9; i++) box(x, rim + int(82), 1, int(8), '#412f3944')
-    }
-    for (let i = 0; i < 230; i++) {
-      const x = int(170)
-      oval(x, y - 64 - int(100) - Math.floor((x / 20) ** 2), 4 + int(9), 6 + int(4), ['#254436','#41674b','#617b4e'][int(3)])
-    }
-    for (let j = -169; j < -34; j++) {
-      const x = 79 + Math.round(16 * Math.sin(j * .044) - Math.max(0, -j - 95) ** 2 / 42)
-      box(x - 27, y + j, 54, 1, '#498b82')
-      box(x - 20, y + j, 38, 1, '#5cad9e')
-      for (let i = 0; i < 6; i++) box(x - 25 + int(43), y + j, 2 + int(5), 1, '#b8e4d633')
-    }
-    for (let i = 0; i < 62; i++) {
-      const x = 35 + i, top = y - 38 - int(7)
-      const w = 72 + int(19)
-      box(x, top, 1, w, ['#81beb7','#9ad6c9','#c5e0cb','#6ba5ae'][int(4)])
-      box(x, top, 1, int(23), '#d9e8d2')
-      if (i % 6 === 0) box(x, top + 23, 1, int(40), '#528c9c')
-      oval(x + int(26) - 13, y + 39 + int(19), 10, 7, '#abdace99')
-    }
-    for (let i = 0; i < 120; i++) box(22 + int(97), y + 44 + int(40), 2 + int(7), 1, '#d7f0e2aa')
-  }
-
-  function palm(y: number) {
-    const cx = 300
-    const shore: [number, number, number][] = []
-    for (let i = -155; i <= 155; i++) {
-      if (Math.abs(Math.abs(i) - 83) < 4) continue
-      const a = i * Math.PI / 180
-      shore.push([cx + Math.round(142 * Math.sin(a)), y - Math.round(142 * Math.cos(a)), 8])
-    }
-    for (let i = 0; i < 8; i++) {
-      const length = Math.round(111 * Math.sin(.56 + i * .30))
-      for (const side of [-1, 1]) {
-        for (let u = length; u >= 0; u--) {
-          const row = y - 90 + 22 * i - Math.round(24 * Math.sin(u / length * 2.25))
-          const x = cx + side * u
-          shore.push([x, row, 5])
-        }
-      }
-    }
-    for (let j = -120; j < 189; j++) shore.push([cx, y + j, 11])
-    for (const [extra, color] of [[3, '#194d68'], [1, '#9b7856'], [0, '#263546']] as const) {
-      for (const [x, row, r] of shore) oval(x, row, r + extra, r + extra, color)
-    }
-    for (const [i, [x, row, r]] of shore.entries()) {
-      if (i % 5 || r === 11) continue
-      box(x, row - 3, 2, 2, int(4) ? '#e5b16b' : '#7fbcd5')
-      box(x, row + 2, 2, 2, '#ab7b50')
-    }
-    for (const side of [-1, 1]) {
-      line(cx + side * 4, y - 124, cx + side * 4, y + 190, '#d9a262')
-      for (let j = -119; j < 186; j += 7) box(cx + side * 8, y + j, 2, 3, '#ffcb79')
-    }
-    for (const side of [-1, 1]) {
-      for (let dx = 0; dx <= 52; dx++) {
-        const x = cx + side * dx
-        const arch = dx < 12 ? Math.round(24 - dx ** 2 / 6) : 0
-        const top = y - 160 - Math.round(17 * Math.cos(dx / 36))
-        box(x, top, 1, y - 131 - top - arch, dx % 4 ? '#b76551' : '#f1a569')
-        box(x, top, 1, 3, '#ffce80')
-      }
-      for (const dx of [13, 37, 51]) {
-        const x = cx + side * dx, top = y - 195 + Math.floor(dx / 2)
-        box(x - 5, top, 11, y - 132 - top, '#de8b60')
-        for (let j = top + 5; j < y - 134; j += 5) box(x - 3, j, 7, 2, '#783f43')
-        oval(x, top, 6, 6, '#eab779')
-        beacon(x, top - 5)
-      }
-    }
-  }
-
-  function balloon(x: number, y: number) {
-    oval(x + 19, y + 49, 21, 19, '#2b183b55')
-    box(x - 4, y + 27, 9, 8, '#603c37')
-    line(x - 10, y + 12, x - 4, y + 27, dark)
-    line(x + 10, y + 12, x + 4, y + 27, dark)
-    const cloth = int(2) ? '#ad5140' : '#376579'
-    for (let j = -21; j <= 22; j++) {
-      const r = Math.round(22 * Math.sqrt(1 - (j / 23) ** 2))
-      box(x - r, y + j, r * 2, 1, cloth)
-      for (const f of [-.85, -.2, .5]) box(x + Math.round(f * r), y + j, Math.ceil(r * .33), 1, '#e0b277')
-      box(x + Math.round(r * .42), y + j, Math.ceil(r * .58), 1, '#39213955')
-      if (j > 9) box(x - r, y + j, 2 * r, 1, '#39213944')
-    }
-    oval(x - 6, y - 14, 6, 3, '#fff0bd66')
-  }
-
-  function rocks() {
-    const shades = ['#47303a', '#65413d', '#815242', '#9c6a50', '#b57c58', '#d2a06c', '#ecc48c']
-    for (let y = 110; y < HEIGHT - 70; y += 25 + int(43)) {
-      const x = int(117)
-      const r = 11 + int(18)
-      const height = 30 + int(32)
-      const cut = random() * 8
-      const taper = .84
-      for (let dx = -r; dx <= r; dx++) {
-        const a = dx / r
-        const flank = Math.sqrt(1 - a * a)
-        const ridge = Math.sin(a * 12 + cut) * .14 + Math.cos(a * 27) * .08 + random() * .09
-        const depth = Math.round(r * flank * (.51 + ridge))
-        const rise = Math.round(height * Math.min(1, (1 - Math.abs(a)) / taper) * (.93 + ridge * .36))
-        const top = y - rise - Math.round(depth * .8)
-        const face = y - rise + Math.round(depth * .05)
-        box(x + dx + 9, y - depth + 12, 1, depth * 2, '#35192d6b')
-        for (let j = top; j <= y + depth; j++) {
-          const strata = Math.sin((j - depth) * .71) * .45
-          const light = j < face ? 4.7 + ridge * 3 : 2.4 - a * 2 + ridge * 5 + strata
-          const tone = Math.max(0, Math.min(6, Math.floor(light + random() * 1.4)))
-          box(x + dx, j, 1, 1, shades[tone])
-        }
-      }
-      oval(x, y - height, 7, 5, '#68423b')
-      oval(x - 1, y - height - 2, 6, 3, '#be8961')
-    }
-  }
-
-  const sites: Landscape['sites'] = []
-  function site(y: number, name: string) {
-    // The opening landmark is already on screen before the map starts scrolling.
-    sites.push({ start: y < 355 ? 0 : HEIGHT - y + 108, name })
-    return y
-  }
-  const art = cityArt({ ctx, int, box, line, oval, site, lights, height: HEIGHT })
-  if (terrain === 'valley') {
-    for (const right of [false, true]) bank(right, rocks)
-    const castle = site(1840, 'Uçhisar Castle')
-    for (let y = 96; y < HEIGHT; y += 320) {
-      const x = y % 640 === 96 ? 149 : 468
-      if (Math.abs(y - castle) > 170) balloon(x, y)
-      if (x === 149) balloon(x - 64, y + 71)
-    }
-    uchisar(castle)
-  } else if (terrain === 'hills') {
-    art.amman()
-  } else if (terrain === 'lake') {
-    art.van()
-  } else if (terrain === 'city') {
-    art.dubai()
-    crossing(1100, true)
-    palm(site(900, 'Palm Jumeirah'))
-  } else if (terrain === 'reef') {
-    for (let i = 0; i < 20; i++) {
-      const x = i % 2 ? 100 + int(100) : 400 + int(100)
-      const y = 80 + i * 150
-      oval(x + 5, y + 5, 8, 20, shadow)
-      oval(x, y, 6, 19, '#cac6a2')
-      oval(x, y, 4, 16, steel)
-      line(x, y - 18, x, y + 14, ink)
-      for (let j = 0; j < 28; j++) box(x + 1, y - 17 + j, Math.floor(j * .48), 1, j > 21 ? '#bc6848' : '#e2d9bd')
-      line(x - 2, y - 12, x - 11, y + 6, pale, 2)
-    }
-    art.antalya()
-    duden(site(1600, 'Lower Düden Falls'))
-  } else {
-    pipeline(1545)
-    bank(false, () => {
-      port(35)
-      refinery(784)
-      shipyard(1820)
-      helipad(2650)
-    })
-    bank(true, () => {
-      refinery(357)
-      shipyard(1040)
-      helipad(1724)
-      port(2127)
-    })
-  }
-  shadeGround(terrain, ctx, ripples)
-  return { terrain, map, lights, ripples, sites }
+  pipeline(1545)
+  bank(false, () => {
+    port(35)
+    refinery(784)
+    shipyard(1820)
+    helipad(2650)
+  })
+  bank(true, () => {
+    refinery(357)
+    shipyard(1040)
+    helipad(1724)
+    port(2127)
+  })
+  return { map, lights, ripples }
 }
 
 function shadeGround(terrain: Terrain, ctx: CanvasRenderingContext2D, ripples: Point[]) {
@@ -682,7 +487,7 @@ function* buildSection(terrain: Terrain, route: Route, top: number): Generator<v
   yield
   route.paint(ctx, top, lights)
   shadeGround(terrain, ctx, ripples)
-  return { map, lights, ripples }
+  return { map, lights: lights.filter(p => p.y >= 0 && p.y < sectionHeight), ripples }
 }
 
 function animate(ctx: CanvasRenderingContext2D, surface: Surface, time: number, offset: number, wrap = false) {
@@ -706,11 +511,11 @@ function animate(ctx: CanvasRenderingContext2D, surface: Surface, time: number, 
   }
 }
 
-const routes: Partial<Record<Terrain, Route>> = { strait: istanbulArt }
+const routes: Record<Stage['terrain'], Route> = { strait: istanbulArt, ...regionalRoutes }
 let active: { route: Route; render: ReturnType<typeof sectionCache<Surface>> } | undefined
 
 export function drawLandscape(ctx: CanvasRenderingContext2D, scroll: number, time: number, terrain: Terrain = 'port') {
-  const route = routes[terrain]
+  const route = terrain === 'port' ? undefined : routes[terrain]
   ctx.save()
   ctx.imageSmoothingEnabled = false
   if (route) {
@@ -728,11 +533,10 @@ export function drawLandscape(ctx: CanvasRenderingContext2D, scroll: number, tim
   }
 
   active = undefined
-  if (landscape?.terrain !== terrain) landscape = buildLandscape(terrain)
+  landscape ??= buildPort()
   const offset = Math.floor(scroll) % HEIGHT
   ctx.drawImage(landscape.map, 0, offset - HEIGHT)
   if (offset < VIEW) ctx.drawImage(landscape.map, 0, offset)
   animate(ctx, landscape, time, offset, true)
   ctx.restore()
-  return landscape.sites.find(({ start }) => scroll >= start && scroll < start + 235)?.name
 }

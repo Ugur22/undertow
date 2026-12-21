@@ -1,15 +1,13 @@
 export interface CanvasKit {
   ctx: CanvasRenderingContext2D
-  height: number
   int(limit: number): number
-  site(y: number, name: string): number
   box(x: number, y: number, w: number, h: number, color: string): void
   oval(x: number, y: number, rx: number, ry: number, color: string): void
   line(x: number, y: number, u: number, v: number, color: string, size?: number): void
   lights: { x: number; y: number }[]
 }
 
-export function cityArt({ ctx, height, int, site, box, oval, line, lights }: CanvasKit) {
+export function cityArt({ ctx, int, box, oval, line, lights }: CanvasKit) {
   const ink = '#152437', shade = '#06132780', stone = '#d4b68a', ivory = '#f6dfb4'
   const dusk = '#72534b', clay = '#b67c56', slate = '#394c61', brass = '#efb767'
   const round = Math.round
@@ -86,27 +84,6 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
       line(x + 5, roof - 5, x + w - 5, roof - 5, '#ffab6c')
       line(x, roof, x + 5, roof - 5, '#da8155')
       box(x + w - 8, roof - 11, 3, 6, dusk)
-    }
-  }
-
-  function shore(right: boolean, width: (y: number) => number, cliffs = false) {
-    for (let y = 0; y < height; y++) {
-      const w = width(y)
-      const edge = right ? 600 - w : w
-      const dir = right ? -1 : 1
-      box(edge, y, dir * (12 + int(7)), 1, '#53adc184')
-      box(edge, y, dir * (4 + int(4)), 1, '#bce2ccaa')
-      box(edge, y, -dir * w, 1, cliffs ? '#49593e' : '#584943')
-      box(edge, y, -dir * 12, 1, cliffs ? '#775144' : '#293c47')
-      box(edge, y, -dir * 2, 1, '#bea47b')
-      if (cliffs) box(edge - dir * (6 + int(6)), y, -dir * (10 + int(14)), 1, ['#88634c','#b28e64','#c4a672'][int(3)])
-    }
-    for (let y = 26; y < height - 12; y += 22 + int(11)) {
-      for (let d = 13; d < width(y) - 25; d += 24 + int(11)) {
-        const x = (right ? 600 - d : d) + int(9) - 4
-        if (!int(cliffs ? 2 : 5)) tree(x, y, 8 + int(6))
-        else house(x - 12, y, 20 + int(12), 10 + 7 * int(3))
-      }
     }
   }
 
@@ -339,181 +316,6 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
     for (let i = -112; i <= 112; i += 14) column(i, 94, 24, 2)
   }
 
-  function amman() {
-    const road = (y: number) => round(305 + 46 * Math.sin(y * tau / 768) + 32 * Math.cos(y * tau / 512))
-    for (let y = 0; y < height; y++) {
-      const x = road(y)
-      box(x - 19, y, 38, 1, '#b99571')
-      box(x - 16, y, 32, 1, '#4c4650')
-      box(x - 1, y, 3, 1, '#927659')
-      if (y % 14 < 6) for (const dx of [-9, 8]) box(x + dx, y, 1, 1, '#ac9b82')
-      if (y % 27 === 0) box(x + (int(2) ? 5 : -12), y, 4, 7, int(2) ? '#c29864' : '#b8af98')
-    }
-    for (let row = 28; row < height; row += 26) {
-      for (let x = 0; x < 608; x += 22 + int(13)) {
-        const y = row + round(17 * Math.sin(.027 * x + row * .006)) + int(8)
-        if (Math.abs(road(y) - x) < 40) continue
-        if (y > 430 && y < 1300 && (x < 270 || y < 975)) {
-          if (int(5) === 0) tree(x, y)
-          continue
-        }
-        if (!int(9)) tree(x, y, 9)
-        else house(x - 12, y, 18 + int(17), 12 + int(4) * 7, true)
-      }
-    }
-    const bowl = site(137, 'Roman Theatre · 2nd century CE')
-    at(156, bowl, () => {
-      oval(0, 0, 134, 111, '#82634c')
-      theatre()
-    })
-    const hill = site(2760, 'Citadel · Temple of Hercules')
-    at(456, hill, () => {
-      ridge(8, 113, 170, 120)
-      oval(0, 24, 138, 82, '#bb9364')
-      for (let i = 0; i < 93; i++) {
-        const x = int(209) - 109, y = int(112) - 28
-        box(x, y, 6 + int(13), 5, dusk)
-        box(x, y - 3, 7 + int(10), 4, stone)
-      }
-      for (let i = 0; i < 5; i++) block(-84 + i * 4, 65 - 6 * i, 168 - i * 8, 6, clay)
-      for (const x of [-53,-10,33,76]) column(x, 39, x < 10 ? 133 : x === 33 ? 65 : 23, 10)
-      block(-71, -106, 79, 16, '#c4a172')
-      box(-73, -103, 84, 3, ivory)
-      for (let i = 0; i < 4; i++) block(-85 + 49 * i, 75, 24, 13, '#ae845d')
-    })
-    const palace = site(2420, 'Amman · Umayyad Palace')
-    at(137, palace, () => {
-      box(-116, -98, 232, 210, '#907355')
-      for (let i = 0; i < 6; i++) {
-        block(-109, 91 - i * 30, 222, 8, '#b29975')
-        for (let j = -109; j < 108; j += 44) block(j, 67 - i * 30, 7, 24, '#b29975')
-      }
-      block(-85, -47, 170, 81, '#bc956b')
-      dome(0, -70, 53)
-      block(-52, -64, 104, 101, '#cbac80')
-      block(-27, -72, 54, 114, '#dbba88')
-      arch(0, 42, 20, 84, dusk)
-      arch(0, 42, 16, 79)
-      for (const x of [-67, 67]) arch(x, 34, 9, 41)
-      for (let i = 0; i < 6; i++) box(-37 - i, 42 + i * 4, 74 + 2 * i, 3, stone)
-    })
-    const blue = site(1940, 'King Abdullah I Mosque')
-    at(451, blue, () => {
-      box(-109, 16, 218, 68, '#a08c75')
-      for (let i = 0; i < 6; i++) box(-108, 61 + i * 4, 216, 2, stone)
-      for (const x of [-110,-86,86,110]) tree(x, 70, 10)
-      for (const x of [-94, 94]) minaret(x, 28, 126, 2)
-      block(-86, -26, 172, 82, '#c2ab8c')
-      dome(0, -34, 76, true)
-      for (let i = 0; i < 3; i++) box(-86, -20 + 6 * i, 172, 3, '#316994')
-      arcade(-73, 73, 55, 18, 6, 39)
-      block(-19, -10, 38, 71)
-      arch(0, 61, 13, 54, '#214372')
-    })
-    const forum = site(865, 'Jerash · Oval Plaza')
-    at(145, forum, () => {
-      box(-44, 0, 88, 392, '#ac8a63')
-      for (let j = 0; j < 392; j += 9) {
-        box(-40, j, 80, 1, '#87664c')
-        for (let i = -33 + int(11); i < 39; i += 18) box(i, j, 1, 9, '#89694d')
-      }
-      for (const x of [-24, 24]) box(x, 0, 2, 392, '#74513980')
-      for (let j = 0; j < 392; j += 34) {
-        for (const x of [-58,58]) column(x, j, int(7) ? 51 : 16, 4)
-      }
-      for (let i = 13; i > 0; i--) {
-        oval(0, 0, 9 * i, 6 * i, '#916647')
-        oval(0, 0, 9 * i - 1, 6 * i - 1, '#cfab78')
-      }
-      for (let i = -38; i <= 38; i++) {
-        if (Math.abs(i) > 31) continue
-        const a = i * tau / 76
-        const x = round(115 * Math.sin(a)), y = -round(77 * Math.cos(a))
-        column(x, y, 38, 3)
-        if (i < 31) line(x - 2, y - 41, round(115 * Math.sin(a + tau / 76)) - 2, -round(77 * Math.cos(a + tau / 76)) - 41, '#e5c595', 5)
-      }
-      column(0, 5, 35, 4)
-    })
-    site(1200, 'Jerash · Cardo Maximus')
-  }
-
-  function antalya() {
-    shore(true, y => round(93 + 45 * Math.cos(tau * y / 768) + 32 * Math.sin(tau * y / 512)), true)
-    const gate = site(155, 'Kaleiçi · Hadrian’s Gate · 130 CE')
-    peninsula(561, gate - 8, 251, 129)
-    at(465, gate, () => {
-      for (let j = 0; j < 11; j++) box(-73 + j * 2, 35 + j * 4, 146 - j * 4, 3, '#c2a883')
-      for (const x of [-103, 103]) {
-        block(x - 25, -75, 50, 121, '#b48d61')
-        for (let j = -69; j < 37; j += 12) box(x - 25, j, 50, 1, '#836245')
-        arcade(x - 14, x + 14, -34, 13, 1, 13)
-      }
-      block(-81, -52, 162, 88, '#dfc59c')
-      for (const x of [-50, 0, 50]) {
-        arch(x, 36, 22, 72, '#ad815a')
-        arch(x, 36, 18, 68)
-        arch(x + 2, 36, 14, 58, '#314338')
-        for (let i = 0; i <= 12; i++) {
-          const a = i * Math.PI / 12
-          line(x + 19 * Math.cos(a), -14 - 19 * Math.sin(a), x + 24 * Math.cos(a), -14 - 24 * Math.sin(a), ivory, 2)
-        }
-      }
-      for (const x of [-75, -25, 25, 75]) column(x, 39, 82, 5)
-      for (let i = 0; i < 3; i++) box(-81, -49 - 5 * i, 162, 3, ivory)
-      for (let i = -77; i < 79; i += 5) box(i, -56, 2, 3, dusk)
-    })
-    const fluted = site(2760, 'Kaleiçi · Yivli Minare')
-    peninsula(560, fluted + 47, 150, 88)
-    at(476, fluted + 58, () => {
-      block(-19, -36, 119, 41, '#b39370')
-      arcade(-10, 92, 0, 15, 3, 14)
-      for (let j = 0; j < 2; j++) {
-        for (let i = 0; i < 3; i++) dome(38 * i + 3 + j * 6, -62 + j * 20, 19)
-      }
-      minaret(-42, -18, 132, 1, true)
-      block(-62, -53, 40, 61, clay)
-      box(-62, -50, 40, 5, '#308c92')
-      arch(-42, 8, 6, 25)
-    })
-    at(600, site(2240, 'Kaleiçi · Old Harbour'), () => {
-      for (const dy of [-114, 110]) {
-        const end = dy < 0 ? -241 : -211
-        line(-72, dy, end, dy, dusk, 13)
-        line(-72, dy, end, dy, stone, 9)
-        line(end, dy, end - 37, dy * .49, dusk, 13)
-        line(end, dy, end - 37, dy * .49, stone, 9)
-        for (let x = -207; x < -147; x += 20) {
-          oval(x + 3, round(dy * .7), 8, 22, shade)
-          oval(x, round(dy * .7), 7, 22, ivory)
-          oval(x, round(dy * .7), 5, 16, int(2) ? '#a95932' : slate)
-          box(x, round(dy * .7) - 16, 1, 35, ivory)
-        }
-      }
-      block(-227, -152, 15, 42, ivory)
-      box(-228, -154, 17, 7, '#c24231')
-      box(-226, -133, 12, 6, '#bb4934')
-    })
-    const tower = site(1965, 'Hıdırlık Tower')
-    peninsula(550, tower + 15, 130, 62)
-    at(492, tower + 15, () => {
-      block(-54, -18, 108, 48, '#ab8055')
-      arch(0, 30, 7, 22)
-      block(-38, -75, 76, 57, '#b68d5f')
-      for (let y = -71; y < -22; y += 7) box(-38, y, 76, 1, '#926644')
-      oval(0, -75, 38, 12, '#d6ad78')
-      oval(0, -75, 30, 8, dusk)
-      arcade(-25, 25, -33, 17, 1, 13)
-    })
-    const ruins = site(810, 'Aspendos · Roman Theatre')
-    peninsula(579, ruins, 260, 182)
-    at(463, ruins, () => {
-      theatre()
-      block(-120, -5, 240, 69, '#b0815a')
-      for (const y of [26, 57]) arcade(-110, 110, y, 20, 5, 22)
-      for (let i = -120; i <= 120; i += 40) block(i - 4, -10, 9, 81, '#cba675')
-    })
-  }
-
   function highRise(x: number, y: number, w: number, h: number, accent: string) {
     const top = y - h
     const front = w - round(w / 3)
@@ -618,90 +420,6 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
     ctx.restore()
   }
 
-  function dubai() {
-    for (const right of [false, true]) {
-      const dir = right ? -1 : 1, edge = right ? 600 : 0
-      box(edge, 0, 121 * dir, height, '#10172e')
-      for (let y = 0; y < height; y += 128) {
-        const w = 111 + int(38)
-        box(edge, y, w * dir, 118, '#213656')
-        box(edge + w * dir, y, 2, 118, '#589fd3')
-        for (let i = 0; i < 7; i++) box(edge + dir * (w - 4), y + 15 * i, 2, 4, brass)
-        box(edge, y + 119, dir * 119, 1, '#e8a853')
-        for (let i = 0; i < 10; i++) box(edge + dir * i * 12, y + 124, 5, 1, '#b49265')
-      }
-      for (let y = 81; y < height; y += 94 + int(64)) {
-        for (let i = 0; i < 3; i++) {
-          const w = 24 + int(21)
-          const x = edge + dir * (i * 43 + 4) - (right ? w : 0)
-          highRise(x, y + int(28), w, Math.min(y - 40, 58 + int(126)), ['#56d2f3','#dcab69','#a28dff'][int(3)])
-        }
-      }
-      for (let j = 0; j < 1000; j++) {
-        const x = edge + dir * (138 + int(46))
-        box(x, int(height), 1 + int(8), 1, int(3) ? '#4bafff35' : '#ffb45255')
-      }
-    }
-    for (const [x, y] of [[387, 269], [222, 2550], [336, 2056], [178, 1520], [202, 1380]]) {
-      at(x, y, () => {
-        for (let i = 0; i < 53; i++) box(int(63) - 31, 4 + int(9), 2 + int(5), 1, '#7bcbd659')
-        poly('#d3e2e8', -34,-6, 34,-6, 23,6, -29,6)
-        poly('#8baac4', -22,-6, -17,-14, 5,-14, 21,-6)
-        box(-17,-11,23,4,ink)
-        box(-29,0,55,2,'#416489')
-        box(-8,-22,1,10,ivory)
-      })
-    }
-    at(153, site(150, 'Downtown · Burj Khalifa') + 173, khalifa)
-    lights.push({ x: 153, y: 12 })
-    const frame = site(2750, 'Dubai Frame')
-    at(463, frame, () => {
-      oval(25, 100, 122, 35, '#12404d')
-      for (let i = 0; i < 4; i++) box(-80 - i * 4, 101 + i * 5, 160 + i * 8, 2, '#c09158')
-      for (const [x, y, w, h] of [[-76,-103,152,19],[-76,-86,17,172],[59,-86,17,172],[-76,86,152,15]]) {
-        box(x + 5, y + 6, w, h, '#603a41')
-        box(x, y, w, h, '#e3a244')
-        box(x, y, w, 2, '#fff3a7')
-        box(x, y, 2, h, '#fff3a7')
-        for (let j = 4; j < h; j += 8) for (let i = 5; i < w; i += 8) {
-          oval(x + i, y + j, 3, 3, '#ad652c')
-          oval(x + i, y + j, 2, 2, '#fbc35c')
-        }
-      }
-    })
-    at(142, site(2420, 'Museum of the Future'), museum)
-    const twins = site(2165, 'Emirates Towers')
-    for (const [x, h, dir] of [[467, 166, 1], [533, 134, -1]]) {
-      highRise(x - 24, twins + 94, 48, h, '#a2d4eb')
-      box(x - 24, twins + 94 - h, 48, h, '#9fd9ff38')
-      box(x + dir * 16, twins + 94 - h, 3, h, '#8cb0c6')
-      const roof = twins + 94 - h
-      poly('#81a3bc', x - dir * 24, roof - 68, x + dir * 24, roof - 5, x - dir * 24, roof + 22)
-      line(x - dir * 24, roof - 68, x + dir * 24, roof - 5, ivory, 2)
-      line(x - dir * 24, roof - 82, x - dir * 24, twins + 94, '#d7e5ef', 2)
-    }
-    const hotel = site(1810, 'Burj Al Arab')
-    line(600, hotel + 151, 395, hotel + 81, '#29476b', 12)
-    line(600, hotel + 151, 395, hotel + 81, brass, 2)
-    at(395, hotel + 81, sail)
-    lights.push({ x: 429, y: hotel - 140 })
-    const wheel = site(469, 'Bluewaters · Ain Dubai')
-    at(438, wheel, () => {
-      oval(30, 106, 130, 23, '#365381')
-      oval(30, 106, 124, 19, '#cc955a')
-      oval(30, 106, 120, 16, '#172e4a')
-      for (let i = 0; i < 48; i++) {
-        const a = i * tau / 48, b = (i + 1) * tau / 48
-        const x = round(Math.sin(a) * 92), y = round(Math.cos(a) * 92)
-        line(0, 0, x, y, '#a0d4f777')
-        line(x, y, round(Math.sin(b) * 92), round(Math.cos(b) * 92), '#86c3ff', 3)
-        box(x - 2, y - 2, 5, 5, '#ebbb73')
-      }
-      for (const dx of [-50, 50]) line(dx, 105, 0, 0, '#d7e6fb', 5)
-      oval(0, 0, 10, 10, brass)
-    })
-  }
-
   function ridge(x: number, y: number, r: number, h: number, snow = false) {
     const colors = snow ? ['#263555','#3d5072','#5a7291','#7f92a8','#a6b0bd','#cfdae1']
       : ['#423849','#66525a','#8e6d60','#a58466','#bd986d','#dfbd88']
@@ -778,15 +496,277 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
     roof(56, -56, 16, 20)
   }
 
-  function van() {
-    for (const side of [0, 600]) {
-      for (let y = 145 + int(80); y < height - 52; y += 59 + int(105)) {
-        const offset = int(82) - 26
-        ridge(side + (side ? -offset : offset), y, 75 + int(67), 58 + int(61), true)
+  // A paved space follows the local slope. Break the edges into worn courses
+  // so gravel and the underlying earth show through at its margins.
+  function paving(x: number, y: number, w: number, h: number, skew = 0) {
+    for (let row = 0; row < h; row += 5) {
+      const offset = Math.round(skew * row / h)
+      const start = x + offset + int(5)
+      const end = x + w + offset - int(6)
+      box(start, y + row, end - start, 5, '#ad95736e')
+      for (let col = start + int(8); col < end - 3;) {
+        const slab = Math.min(7 + int(12), end - col)
+        box(col, y + row, slab - 1, 4, int(4) ? '#c2ae8c75' : '#927e6780')
+        col += slab
       }
     }
-    const castle = site(143, 'Van Fortress · Urartian Tušpa')
-    at(0, castle, () => {
+  }
+
+  function terraceWall(x: number, y: number, w: number, drop: number) {
+    for (let i = 0; i < w; i += 9) {
+      const base = y + Math.round(i * drop / w)
+      box(x + i, base + 3, 9, 5, '#574b4266')
+      box(x + i, base, 9, 5, '#998569')
+      box(x + i, base, 8, 2, '#cbb798')
+    }
+  }
+
+  function romanTheatre(y: number) {
+    at(156, y, () => {
+      // Cut the tiers into a bank with a retaining lip along the upper seats.
+      for (let dx = -138; dx <= 138; dx++) {
+        const arch = Math.sqrt(1 - (dx / 139) ** 2)
+        const rim = -Math.round(110 * arch + 4 * Math.sin(dx / 22))
+        box(dx, rim, 1, -rim + 9, '#987e619c')
+        box(dx, rim + 3, 1, 3, '#c1a383')
+      }
+      paving(-117, 79, 242, 54, 12)
+      terraceWall(-117, 125, 94, 5)
+      terraceWall(47, 129, 78, -8)
+      theatre()
+    })
+  }
+
+  function citadel(y: number) {
+    at(456, y, () => {
+      terraceWall(-134, 90, 240, 18)
+      paving(-135, -39, 249, 132, 18)
+      terraceWall(-122, 82, 105, 3)
+      terraceWall(38, 87, 97, -7)
+      for (let i = 0; i < 93; i++) {
+        const x = int(209) - 109, y = int(112) - 28
+        box(x, y, 6 + int(13), 5, dusk)
+        box(x, y - 3, 7 + int(10), 4, stone)
+      }
+      for (let i = 0; i < 5; i++) block(-84 + i * 4, 65 - 6 * i, 168 - i * 8, 6, clay)
+      for (const x of [-53,-10,33,76]) column(x, 39, x < 10 ? 133 : x === 33 ? 65 : 23, 10)
+      block(-71, -106, 79, 16, '#c4a172')
+      box(-73, -103, 84, 3, ivory)
+      for (let i = 0; i < 4; i++) block(-85 + 49 * i, 75, 24, 13, '#ae845d')
+    })
+  }
+
+  function umayyad(y: number) {
+    at(137, y, () => {
+      paving(-116, 60, 217, 65, 11)
+      box(-116, -98, 232, 210, '#907355')
+      for (let i = 0; i < 6; i++) {
+        block(-109, 91 - i * 30, 222, 8, '#b29975')
+        for (let j = -109; j < 108; j += 44) block(j, 67 - i * 30, 7, 24, '#b29975')
+      }
+      block(-85, -47, 170, 81, '#bc956b')
+      dome(0, -70, 53)
+      block(-52, -64, 104, 101, '#cbac80')
+      block(-27, -72, 54, 114, '#dbba88')
+      arch(0, 42, 20, 84, dusk)
+      arch(0, 42, 16, 79)
+      for (const x of [-67, 67]) arch(x, 34, 9, 41)
+      for (let i = 0; i < 6; i++) box(-37 - i, 42 + i * 4, 74 + 2 * i, 3, stone)
+    })
+  }
+
+  function abdullah(y: number) {
+    at(451, y, () => {
+      paving(-110, 48, 214, 53, -8)
+      box(-109, 16, 218, 68, '#a08c75')
+      for (let i = 0; i < 6; i++) box(-108, 61 + i * 4, 216, 2, stone)
+      for (const x of [-110,-86,86,110]) tree(x, 70, 10)
+      for (const x of [-94, 94]) minaret(x, 28, 126, 2)
+      block(-86, -26, 172, 82, '#c2ab8c')
+      dome(0, -34, 76, true)
+      for (let i = 0; i < 3; i++) box(-86, -20 + 6 * i, 172, 3, '#316994')
+      arcade(-73, 73, 55, 18, 6, 39)
+      block(-19, -10, 38, 71)
+      arch(0, 61, 13, 54, '#214372')
+    })
+  }
+
+  function cardo(y: number) {
+    at(145, y - 178, () => {
+      box(-44, 0, 88, 392, '#ac8a63')
+      for (let j = 0; j < 392; j += 9) {
+        box(-40, j, 80, 1, '#87664c')
+        for (let i = -33 + int(11); i < 39; i += 18) box(i, j, 1, 9, '#89694d')
+      }
+      for (const x of [-24, 24]) box(x, 0, 2, 392, '#74513980')
+      for (let j = 0; j < 392; j += 34) {
+        for (const x of [-58,58]) column(x, j, int(7) ? 51 : 16, 4)
+      }
+    })
+  }
+
+  function jerash(y: number) {
+    at(145, y, () => {
+      for (let i = 13; i > 0; i--) {
+        oval(0, 0, 9 * i, 6 * i, '#916647')
+        oval(0, 0, 9 * i - 1, 6 * i - 1, '#cfab78')
+      }
+      for (let i = -38; i <= 38; i++) {
+        if (Math.abs(i) > 31) continue
+        const a = i * tau / 76
+        const x = round(115 * Math.sin(a)), y = -round(77 * Math.cos(a))
+        column(x, y, 38, 3)
+        if (i < 31) line(x - 2, y - 41, round(115 * Math.sin(a + tau / 76)) - 2, -round(77 * Math.cos(a + tau / 76)) - 41, '#e5c595', 5)
+      }
+      column(0, 5, 35, 4)
+    })
+  }
+
+  function hadrian(y: number) {
+    at(465, y, () => {
+      paving(-123, -70, 243, 134, 8)
+      paving(-48, 56, 91, 57, -22)
+      terraceWall(-125, 59, 71, 6)
+      terraceWall(46, 66, 83, -5)
+      for (let j = 0; j < 11; j++) box(-73 + j * 2, 35 + j * 4, 146 - j * 4, 3, '#c2a883')
+      for (const x of [-103, 103]) {
+        block(x - 25, -75, 50, 121, '#b48d61')
+        for (let j = -69; j < 37; j += 12) box(x - 25, j, 50, 1, '#836245')
+        arcade(x - 14, x + 14, -34, 13, 1, 13)
+      }
+      block(-81, -52, 162, 88, '#dfc59c')
+      for (const x of [-50, 0, 50]) {
+        arch(x, 36, 22, 72, '#ad815a')
+        arch(x, 36, 18, 68)
+        arch(x + 2, 36, 14, 58, '#314338')
+        for (let i = 0; i <= 12; i++) {
+          const a = i * Math.PI / 12
+          line(x + 19 * Math.cos(a), -14 - 19 * Math.sin(a), x + 24 * Math.cos(a), -14 - 24 * Math.sin(a), ivory, 2)
+        }
+      }
+      for (const x of [-75, -25, 25, 75]) column(x, 39, 82, 5)
+      for (let i = 0; i < 3; i++) box(-81, -49 - 5 * i, 162, 3, ivory)
+      for (let i = -77; i < 79; i += 5) box(i, -56, 2, 3, dusk)
+    })
+  }
+
+  function yivli(y: number) {
+    paving(412, y + 30, 159, 65, 12)
+    at(476, y + 58, () => {
+      block(-19, -36, 119, 41, '#b39370')
+      arcade(-10, 92, 0, 15, 3, 14)
+      for (let j = 0; j < 2; j++) {
+        for (let i = 0; i < 3; i++) dome(38 * i + 3 + j * 6, -62 + j * 20, 19)
+      }
+      minaret(-42, -18, 132, 1, true)
+      block(-62, -53, 40, 61, clay)
+      box(-62, -50, 40, 5, '#308c92')
+      arch(-42, 8, 6, 25)
+    })
+  }
+
+  function harbour(y: number) {
+    at(600, y, () => {
+      for (const dy of [-114, 110]) {
+        const end = dy < 0 ? -241 : -211
+        line(-72, dy, end, dy, dusk, 13)
+        line(-72, dy, end, dy, stone, 9)
+        line(end, dy, end - 37, dy * .49, dusk, 13)
+        line(end, dy, end - 37, dy * .49, stone, 9)
+        for (let x = -207; x < -147; x += 20) {
+          oval(x + 3, round(dy * .7), 8, 22, shade)
+          oval(x, round(dy * .7), 7, 22, ivory)
+          oval(x, round(dy * .7), 5, 16, int(2) ? '#a95932' : slate)
+          box(x, round(dy * .7) - 16, 1, 35, ivory)
+        }
+      }
+      block(-227, -152, 15, 42, ivory)
+      box(-228, -154, 17, 7, '#c24231')
+      box(-226, -133, 12, 6, '#bb4934')
+    })
+  }
+
+  function hidirlik(y: number) {
+    paving(434, y + 17, 132, 50, -6)
+    terraceWall(437, y + 65, 113, -6)
+    at(492, y + 15, () => {
+      block(-54, -18, 108, 48, '#ab8055')
+      arch(0, 30, 7, 22)
+      block(-38, -75, 76, 57, '#b68d5f')
+      for (let y = -71; y < -22; y += 7) box(-38, y, 76, 1, '#926644')
+      oval(0, -75, 38, 12, '#d6ad78')
+      oval(0, -75, 30, 8, dusk)
+      arcade(-25, 25, -33, 17, 1, 13)
+    })
+  }
+
+  function aspendos(y: number) {
+    ridge(578, y - 15, 251, 108)
+    paving(338, y + 51, 238, 68, 15)
+    terraceWall(353, y + 117, 80, -3)
+    at(463, y, () => {
+      theatre()
+      block(-120, -5, 240, 69, '#b0815a')
+      for (const y of [26, 57]) arcade(-110, 110, y, 20, 5, 22)
+      for (let i = -120; i <= 120; i += 40) block(i - 4, -10, 9, 81, '#cba675')
+    })
+  }
+
+  function frame(y: number) {
+    at(463, y, () => {
+      oval(25, 100, 122, 35, '#12404d')
+      for (let i = 0; i < 4; i++) box(-80 - i * 4, 101 + i * 5, 160 + i * 8, 2, '#c09158')
+      for (const [x, y, w, h] of [[-76,-103,152,19],[-76,-86,17,172],[59,-86,17,172],[-76,86,152,15]]) {
+        box(x + 5, y + 6, w, h, '#603a41')
+        box(x, y, w, h, '#e3a244')
+        box(x, y, w, 2, '#fff3a7')
+        box(x, y, 2, h, '#fff3a7')
+        for (let j = 4; j < h; j += 8) for (let i = 5; i < w; i += 8) {
+          oval(x + i, y + j, 3, 3, '#ad652c')
+          oval(x + i, y + j, 2, 2, '#fbc35c')
+        }
+      }
+    })
+  }
+
+  function twins(y: number) {
+    for (const [x, h, dir] of [[467, 166, 1], [533, 134, -1]]) {
+      highRise(x - 24, y + 94, 48, h, '#a2d4eb')
+      box(x - 24, y + 94 - h, 48, h, '#9fd9ff38')
+      box(x + dir * 16, y + 94 - h, 3, h, '#8cb0c6')
+      const roof = y + 94 - h
+      poly('#81a3bc', x - dir * 24, roof - 68, x + dir * 24, roof - 5, x - dir * 24, roof + 22)
+      line(x - dir * 24, roof - 68, x + dir * 24, roof - 5, ivory, 2)
+      line(x - dir * 24, roof - 82, x - dir * 24, y + 94, '#d7e5ef', 2)
+    }
+  }
+
+  function hotel(y: number) {
+    line(600, y + 151, 395, y + 81, '#29476b', 12)
+    line(600, y + 151, 395, y + 81, brass, 2)
+    at(395, y + 81, sail)
+    lights.push({ x: 429, y: y - 140 })
+  }
+
+  function wheel(y: number) {
+    at(438, y, () => {
+      oval(30, 106, 130, 23, '#365381')
+      oval(30, 106, 124, 19, '#cc955a')
+      oval(30, 106, 120, 16, '#172e4a')
+      for (let i = 0; i < 48; i++) {
+        const a = i * tau / 48, b = (i + 1) * tau / 48
+        const x = round(Math.sin(a) * 92), y = round(Math.cos(a) * 92)
+        line(0, 0, x, y, '#a0d4f777')
+        line(x, y, round(Math.sin(b) * 92), round(Math.cos(b) * 92), '#86c3ff', 3)
+        box(x - 2, y - 2, 5, 5, '#ebbb73')
+      }
+      for (const dx of [-50, 50]) line(dx, 105, 0, 0, '#d7e6fb', 5)
+      oval(0, 0, 10, 10, brass)
+    })
+  }
+
+  function fortress(y: number) {
+    at(0, y, () => {
       for (let i = 0; i < 68; i++) house(435 + int(175), int(122) - 64, 19 + int(10), 8 + int(16), true)
       ridge(500, 94, 195, 106)
       ridge(446, 80, 107, 95)
@@ -799,8 +779,10 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
       minaret(511, -19, 62, 1)
       for (const x of [381,420,441,492,546]) arch(x, 58 + int(18), 6, 14, '#433238')
     })
-    const island = site(2680, 'Armenian Holy Cross · Akdamar')
-    at(215, island, () => {
+  }
+
+  function akdamar(y: number) {
+    at(215, y, () => {
       oval(5, 17, 143, 106, '#3c88a0')
       oval(0, 9, 139, 103, '#b4926d')
       oval(0, -3, 132, 96, '#727043')
@@ -812,31 +794,35 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
       line(22, 25, 82, 91, '#d0a975', 6)
       at(20, 19, holyCross)
     })
-    site(2210, 'Lake Van · Armenian Highlands')
-    at(600, 2180, () => {
+  }
+
+  function highlands(y: number) {
+    at(600, y, () => {
       ridge(-58, 0, 163, 157, true)
       ridge(-138, 72, 121, 119, true)
       ridge(-75, 120, 173, 99, true)
     })
-    const pass = site(1480, 'Hoşap Castle · 1643')
+  }
+
+  function hosap(y: number) {
     for (let x = 0; x < 600; x++) {
       const bend = 50 * Math.cos(x * .018) + 22 * Math.sin(x * .044)
-      const start = round(pass - 292 + bend) + int(12)
+      const start = round(y - 292 + bend) + int(12)
       const h = round(630 - bend * 1.5) + int(14)
       box(x, start - 4, 1, h + 8, '#4d8c96')
       box(x, start, 1, h, '#86735d')
       for (let i = 0; i < 98; i++) box(x, start + int(h), 1, int(8), int(2) ? '#af9e7755' : '#543c4055')
     }
-    for (let y = pass - 310; y < pass + 320; y++) {
-      const x = 331 + round(Math.sin(y / 53) * 67)
-      box(x - 20, y, 40, 1, '#b69b74')
-      box(x - 12, y, 25, 1, '#3c7581')
-      box(x + int(15) - 10, y, 5, 1, '#86b1ae')
+    for (let row = y - 310; row < y + 320; row++) {
+      const x = 331 + round(Math.sin((row - y) / 53) * 67)
+      box(x - 20, row, 40, 1, '#b69b74')
+      box(x - 12, row, 25, 1, '#3c7581')
+      box(x + int(15) - 10, row, 5, 1, '#86b1ae')
     }
     for (const side of [0, 600]) {
-      for (let y = pass - 221; y < pass + 316; y += 93) ridge(side, y, 148 + int(84), 80 + int(77))
+      for (let row = y - 221; row < y + 316; row += 93) ridge(side, row, 148 + int(84), 80 + int(77))
     }
-    at(152, pass, () => {
+    at(152, y, () => {
       ridge(-3, 100, 158, 177)
       battlement(-89, -83, 107, 60)
       battlement(-122, -67, 45, 70, true)
@@ -851,7 +837,10 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
       arch(30, 41, 12, 37)
       for (let i = 0; i < 9; i++) box(14 + i * 3, 42 + i * 5, 32, 4, stone)
     })
-    at(452, site(710, 'Lake Van · Eastern Shore'), () => {
+  }
+
+  function eastShore(y: number) {
+    at(452, y, () => {
       peninsula(139, 4, 210, 145)
       for (let y = -104; y <= 99; y += 32) {
         for (let x = -15; x < 140; x += 31) house(x, y + int(13), 27, 16 + int(18), true)
@@ -862,6 +851,7 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
     })
   }
 
-  return { amman, antalya, dubai, van, rumeliFortress, galataTower, mosque, ferry,
-    at, poly, tree, block, arcade, arch, house, dome, minaret, peninsula }
+  return { rumeliFortress, galataTower, mosque, ferry, at, poly, tree, block, arcade, arch, house, dome, minaret, peninsula,
+    highRise, ridge, khalifa, museum, romanTheatre, citadel, umayyad, abdullah, jerash, cardo, hadrian, yivli, harbour,
+    hidirlik, aspendos, frame, twins, hotel, wheel, fortress, akdamar, highlands, hosap, eastShore }
 }

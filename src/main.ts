@@ -1060,8 +1060,10 @@ class Mission extends Phaser.Scene {
   }
 }
 
-if (import.meta.env.DEV && location.search === '?landscape=istanbul') {
-  void import('./landscapes/preview')
+const previewStage = import.meta.env.DEV && stages.find(stage =>
+  stage.place.toLowerCase() === new URLSearchParams(location.search).get('landscape'))
+if (previewStage) {
+  void import('./landscapes/preview').then(({ preview }) => preview(previewStage))
 } else {
   new Phaser.Game({
     type: Phaser.CANVAS, width: renderWidth, height: renderHeight, parent: field,

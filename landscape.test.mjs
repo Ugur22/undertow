@@ -66,3 +66,44 @@ test('cached sections cover every visible row exactly once, including on seeks a
   frame(0)
   assert.equal(builds.filter(top => top === sectionHeight).length, 2)
 })
+
+test('each regional itinerary plays once before its mission boss, including on retry', async () => {
+  const { regionalCaption, stops } = await import('./src/landscapes/regionalPlans.ts')
+  const { bossArrival } = await import('./src/combat.ts')
+  for (const stage of stages.slice(1)) {
+    const region = stage.terrain
+    const game = new Combat('slug', stage)
+    const seen = []
+    let previous
+    while (game.time < bossArrival(region) + 1) {
+      game.invincible = 1
+      game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false })
+      const name = regionalCaption(region, game.scroll * vertical / speed)
+      if (name && name !== previous) seen.push(name)
+      previous = name
+      if (game.events.some(event => event.kind === 'boss')) break
+    }
+    assert.ok(Math.abs(game.time - bossArrival(region)) < 1 / 120)
+    assert.deepEqual(seen, stops[region].map(([, , name]) => name))
+    assert.equal(new Set(seen).size, seen.length)
+    assert.equal(regionalCaption(region, game.time), undefined)
+    assert.equal(regionalCaption(region, game.time + 120), undefined)
+    assert.equal(regionalCaption(region, 0), seen[0])
+  }
+})
+
+test('regional shorelines change continuously and clear the boss viewport', async () => {
+  const { shoreWidth } = await import('./src/landscapes/regionalPlans.ts')
+  const { bossArrival } = await import('./src/combat.ts')
+  for (const region of ['reef', 'city', 'lake']) {
+    for (const right of [false, true]) {
+      let last = shoreWidth(region, -focalOffset / speed, right)
+      for (let d = 1; d <= bossArrival(region) * speed + viewHeight; d++) {
+        const w = shoreWidth(region, (d - focalOffset) / speed, right)
+        assert.ok(Math.abs(w - last) <= 4, region + ' shoreline jump at ' + d)
+        if (d >= bossArrival(region) * speed) assert.equal(w, 0)
+        last = w
+      }
+    }
+  }
+})

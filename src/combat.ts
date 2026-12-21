@@ -129,8 +129,9 @@ export function railPath({ boss, gun, target, countdown, muzzleY, halfWidth }: R
 }
 
 const approach = 2.4
-const gatekeeperWave = 90
-export const gatekeeperArrival = gatekeeperWave + approach
+const bossWave = { strait: 90, valley: 112, reef: 130, hills: 148, city: 168, lake: 158 } satisfies Record<Stage['terrain'], number>
+export function bossArrival(terrain: Stage['terrain']) { return bossWave[terrain] + approach }
+export const gatekeeperArrival = bossArrival('strait')
 export const scrollSpeed = 55
 
 function mission(stage?: Stage) {
@@ -194,7 +195,7 @@ function mission(stage?: Stage) {
         line(77.8, 'heavy', [150, 330], .7)
         line(81.2, 'interceptor', [385, 95, 240], .5)
         pincer(84, 'wing', 85, 180, .4)
-        line(gatekeeperWave, 'boss', [240])
+        line(bossWave.strait, 'boss', [240])
         break
 
       case 'valley':
@@ -236,7 +237,7 @@ function mission(stage?: Stage) {
         corridor(96.5, 'turret', [130, 350], 'interceptor', [240], 1)
         pincer(100, 'skimmer', 90, 180, .46)
         escort(103.5, 'heavy', 240, 'wing', 95, .45)
-        line(112, 'boss', [240])
+        line(bossWave.valley, 'boss', [240])
         break
 
       case 'reef':
@@ -282,7 +283,7 @@ function mission(stage?: Stage) {
         line(116.5, 'heavy', [140, 340], .7)
         line(119.5, 'hunter', [240])
         line(121, 'skimmer', [110, 370])
-        line(130, 'boss', [240])
+        line(bossWave.reef, 'boss', [240])
         break
 
       case 'hills':
@@ -331,7 +332,7 @@ function mission(stage?: Stage) {
         line(132.5, 'heavy', [135, 345], .6)
         line(135.5, 'lancer', [240])
         pincer(138, 'skimmer', 85, 185, .38)
-        line(148, 'boss', [240])
+        line(bossWave.hills, 'boss', [240])
         break
 
       case 'city':
@@ -388,7 +389,7 @@ function mission(stage?: Stage) {
         line(154, 'heavy', [240])
         line(156.5, 'interceptor', [85, 395], .42)
         pincer(159.5, 'skimmer', 95, 185, .4)
-        line(168, 'boss', [240])
+        line(bossWave.city, 'boss', [240])
         break
 
       case 'lake':
@@ -414,7 +415,7 @@ function mission(stage?: Stage) {
         }
         line(146, 'lancer', [120, 360], .5)
         pincer(149, 'skimmer', 80, 175)
-        line(158, 'boss', [240])
+        line(bossWave.lake, 'boss', [240])
         break
     }
     return waves.sort((a, b) => a.at - b.at)

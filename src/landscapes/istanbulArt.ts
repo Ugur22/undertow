@@ -47,7 +47,7 @@ export const istanbulArt: Route = {
     const { box, line, oval } = pen
     const { tree, house, at, block, arch, arcade, poly, dome, minaret, ferry,
       mosque, galataTower, peninsula } = cityArt({
-      ...pen, ctx, height, lights, int, site: y => y,
+      ...pen, ctx, lights, int,
     })
     function beacon(x: number, y: number) {
       box(x - 2, y - 2, 5, 6, ink)

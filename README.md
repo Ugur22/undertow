@@ -21,9 +21,9 @@ npm run dev
 
 Open the local URL Vite prints in the terminal. Choose **Campaign** to start over the Bosphorus or **Arcade** to chase a high score at Breakwater. Each mode saves its own credits and equipment in your browser.
 
-### Preview the Istanbul landscape
+### Preview a campaign landscape
 
-With the dev server running, open [the Istanbul preview](http://localhost:5173/?landscape=istanbul) and press Play or drag the timeline to inspect the districts or the open water after Gatekeeper arrives. If Vite selects another port, append `?landscape=istanbul` to its local URL. The preview is only available in development.
+With the dev server running, open [the Istanbul preview](http://localhost:5173/?landscape=istanbul). Replace `istanbul` with `cappadocia`, `antalya`, `amman`, `dubai` or `van` to inspect another route. Press Play or drag the timeline to fly past each landmark and into the boss encounter.
 
 ## Screenshots
 
