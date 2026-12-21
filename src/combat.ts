@@ -60,6 +60,13 @@ export function runPoint({ kind, from, to, via }: Run, u: number): Point {
   const k = (u - .85) / .15
   return { x: top.x + (to.x - top.x) * k, y: top.y + (to.y - top.y) * k }
 }
+// Riptide's Rip Current: the water below the waterline carries the jet and every hostile round sideways.
+export const waterline = 260
+export const bandSplit = 470
+export const currentSpeed = 95
+export const channelWidth = 52
+// An empty `next` announces the rip, which then holds for the rest of the fight.
+export type Tide = { dirs: number[]; prev: number[]; next?: number[]; flip: number; shifted: number; rip: boolean; age: number }
 export type TollGate = { open: number[]; next?: number[]; shift: number; warn: number; shifts: number; age: number }
 export type Rail = {
   boss: Enemy
@@ -603,6 +610,7 @@ export class Combat {
   barriers: Barrier[] = []
   tollGate?: TollGate
   rubble: Point[] = []
+  tide?: Tide
   private playerVx = 0
   beams: Beam[] = []
   eclipse = { charge: 0, captured: 0, cooldown: 0, rechargeTime: eclipseCooldown }
@@ -675,6 +683,11 @@ export class Combat {
     const previousY = p.y
     p.x = clamp(p.x + input.dx * flightSpeed * dt / horizontal, 26, 454)
     p.y = clamp(p.y + input.dy * flightSpeed * dt / vertical, this.tollGate ? gateRow + 44 : 42, 598)
+    if (this.tide) {
+      const flow = this.drift(p.x, p.y)
+      p.x = clamp(p.x + flow.x * dt, 26, 454)
+      p.y = clamp(p.y + flow.y * dt, 42, 598)
+    }
     for (const b of this.barriers) {
       if (b.style !== 'column') continue
       const dx = p.x - b.x, dy = p.y - b.y
@@ -795,6 +808,7 @@ export class Combat {
       this.barriers.length = 0
       this.tollGate = undefined
       this.rubble.length = 0
+      this.tide = undefined
       this.resetSwarm()
       this.well = undefined
       this.bomb = undefined
@@ -1332,6 +1346,7 @@ export class Combat {
       e.x = 240 + 132 * Math.sin(u + Math.sin(u * 2) * .32)
       const swell = sweep > 0 ? (1 - Math.cos(paced * 1.45)) * 17 : 0
       e.y = -59 + entry * (154 + lunge) + swell
+      this.advanceTide(e, dt, level)
     } else if (terrain === 'hills') {
       // Sandstorm: heavy stalking siege platform that leans toward the player's sector.
       const u = paced * .58
@@ -1413,6 +1428,40 @@ export class Combat {
     e.run = e.trail = undefined
     e.runs = (e.runs ?? 0) + 1
     e.perch = t + [2.4, 2.0, 1.7][level]
+  }
+
+  // How the water moves at a point: one band, two opposed bands, or in overdrive a rip that feeds a channel toward the boss.
+  drift(x: number, y: number) {
+    const tide = this.tide
+    if (!tide || y < waterline) return { x: 0, y: 0 }
+    const rise = Math.min(1, tide.age / .8)
+    const band = y >= bandSplit ? 1 : 0
+    const at = (dirs: number[]) => dirs[Math.min(band, dirs.length - 1)] * currentSpeed
+    const off = x - 240
+    const channel = Math.abs(off) < channelWidth
+    const flow = !tide.rip ? at(tide.dirs) : channel ? -off * 1.4 : -Math.sign(off) * 88
+    // Ease through a flip so the jet is nudged into the new direction, not yanked.
+    const mix = Math.min(1, (tide.age - tide.shifted) / .5)
+    return { x: (flow * mix + at(tide.prev) * (1 - mix)) * rise, y: tide.rip && channel ? -70 * mix * rise : 0 }
+  }
+
+  private advanceTide(e: Enemy, dt: number, level: number) {
+    if (e.age < 1.4) return
+    const tide = this.tide ??= { dirs: [1], prev: [1], flip: 3.2, shifted: -1, rip: false, age: 0 }
+    tide.age += dt
+    if (tide.rip) return
+    if (!tide.next && tide.age >= tide.flip - .8) {
+      const d = -tide.dirs[0]
+      tide.next = level === 2 ? [] : level ? [d, -d] : [d]
+    }
+    if (tide.next && tide.age >= tide.flip) {
+      tide.prev = tide.dirs
+      tide.rip = !tide.next.length
+      tide.dirs = tide.next
+      tide.next = undefined
+      tide.shifted = tide.age
+      tide.flip = tide.age + (level ? 3.6 : 3.2)
+    }
   }
 
   private advanceCitadel(e: Enemy) {
@@ -1556,23 +1605,12 @@ export class Combat {
         e.nextSpecial = e.age + (overdrive ? 2 : 2.4)
         break
       case 'reef':
-        if (overdrive) {
-          if (count % 2) {
-            for (const offset of [-78, 78]) rail(offset, .84)
-            rail(0, .84, .36, 0)
-            this.missile(e.x, e.y + 35, 0)
-          } else {
-            rail(-46, .84)
-            rail(46, .84)
-            pair()
-          }
-          e.nextSpecial = e.age + 2.1
-        } else {
-          rail(-48, .9)
-          rail(48, .9)
-          this.missile(e.x, e.y + 35, 0)
-          e.nextSpecial = e.age + 2.5
+        // In the rip, a beam fires down the channel the current is dragging the jet into.
+        if (this.tide?.rip) {
+          this.rails.push({ boss: e, from: { x: 240, y: waterline }, target: { x: 240, y: 640 }, gun: 0,
+            halfWidth: channelWidth - 14, damage: 18, warning: .95, countdown: .95, tint })
         }
+        e.nextSpecial = e.age + (overdrive ? 2.8 : 3.2)
         break
       case 'hills': {
         // Demolition: the column sheltering the jet glows, then the beam brings it down and carries on behind it.
@@ -1657,34 +1695,24 @@ export class Combat {
         return
       }
       case 'reef': {
-        // Riptide: Twin forward Azure Laser prongs, straight RX1 Tsunami Pulse waves, and prong Ion-Blasters.
-        e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .84)
-        if (canLaser && phase === 4) {
-          for (const side of [-1, 1]) {
-            this.rails.push({
-              boss: e,
-              target: { x: clamp(this.player.x + side * 54, 34, 446), y: this.player.y },
-              gun: side * 59,
-              halfWidth: 11,
-              damage: 16,
-              warning: .95,
-              countdown: .95,
-              tint: 'cyan',
-            })
-          }
-        }
-        if (phase % 2 === 0) {
-          const count = overdrive ? 9 : 7
-          const drift = (phase % 4 - 1.5) * .08
-          this.fan(e.x, y + 6, drift, count, .22, overdrive ? 196 : 182, 'pulse')
-        } else {
+        // Riptide: slow curtains with one gap. The gap is cut where the current will carry the jet, not where it is.
+        e.nextVolley = e.age + (overdrive ? .8 : enraged ? .9 : 1)
+        if (e.volleys % 3 === 2) {
           for (const side of [-1, 1]) {
             const prong = e.x + side * 59
-            const pAim = Math.atan2(this.player.x - prong, this.player.y - y)
-            this.fan(prong, y, pAim, overdrive ? 3 : 2, .2, 232, 'energy')
+            this.fan(prong, y, Math.atan2(this.player.x - prong, this.player.y - y), 2, .2, 220, 'energy')
           }
-          this.fan(e.x, y + 8, aim, 3, .24, 212, 'pulse')
           this.emit('blaster', e)
+          return
+        }
+        const travel = Math.max(.6, (this.player.y - y) / 150)
+        const flow = this.drift(this.player.x, this.player.y).x
+        const gapX = clamp(this.player.x - flow * travel * .55 + (e.volleys % 2 ? 46 : -46), 40, 440)
+        const gap = Math.atan2(gapX - e.x, this.player.y - y)
+        for (let i = 0; i < 15; i++) {
+          const angle = (i - 7) * .1
+          if (Math.abs(angle - gap) < .11) continue
+          this.hostileShot('pulse', e.x, y + 6, angle, overdrive ? 162 : 150)
         }
         return
       }
@@ -1804,6 +1832,7 @@ export class Combat {
         s.vy *= ratio
       }
     }
+    if (s.kind === 'orb' && this.tide && !s.guidance) s.x += this.drift(s.x, s.y).x * dt
     if (s.kind === 'slug') {
       // Integrate sideways drag without coupling airborne rounds to later steering.
       const nextVx = s.vx * Math.exp(-lateralDrag * dt)

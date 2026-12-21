@@ -9,7 +9,7 @@ import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
 import {
   beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperDuration, nuclearBlast,
-  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate, citadel, mortarShell, contrail, runMark,
+  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate, citadel, mortarShell, contrail, runMark, ripCurrent,
 } from './effects'
 
 export const rail = 16
@@ -663,6 +663,7 @@ export class FlightView {
     if (this.wreck) this.breakup(dt, game.stage)
     if (game.well) gravityWell(ctx, game.well, reducedMotion.matches)
     if (game.tollGate) tollGate(ctx, game.tollGate, time, reducedMotion.matches)
+    if (game.tide) ripCurrent(ctx, game.tide, (x, y) => game.drift(x, y), time, reducedMotion.matches)
     if (game.stage?.terrain === 'hills') citadel(ctx, game.barriers, game.rubble, game.enemies.find(e => e.kind === 'boss')?.age ?? 0, time, reducedMotion.matches)
     for (const item of game.pickups) {
       const { x, y } = project(item)

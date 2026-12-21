@@ -2,7 +2,7 @@ import {
   horizonCore, horizonScale, type Well, eclipseDuration, eclipseRadius, horizonDuration, horizontal,
   railCharge, railDuration, railHalfWidth, railPath, vertical, type Combat, type RailTint,
   gateLanes, gateRow, laneWidth, type TollGate, type Barrier, type Shot, columnRow, mortarRadius,
-  type Run, runPoint,
+  type Run, runPoint, type Tide, waterline, bandSplit, channelWidth, currentSpeed,
 } from './combat'
 
 const fireFrames: HTMLCanvasElement[] = []
@@ -682,5 +682,79 @@ export function runMark(ctx: CanvasRenderingContext2D, run: Run, age: number, ti
     else ctx.moveTo(p.x * horizontal, p.y * vertical)
   }
   ctx.stroke()
+  ctx.restore()
+}
+
+function chevron(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, size: number) {
+  ctx.beginPath()
+  ctx.moveTo(x - dx * size - dy * size, y - dy * size - dx * size)
+  ctx.lineTo(x, y)
+  ctx.lineTo(x - dx * size + dy * size, y - dy * size + dx * size)
+  ctx.stroke()
+}
+
+// Riptide's water: chevrons run with the current, and amber ones show where it is about to turn.
+export function ripCurrent(ctx: CanvasRenderingContext2D, tide: Tide, drift: Combat['drift'], time: number, reduced: boolean) {
+  const top = waterline * vertical, split = bandSplit * vertical, floor = 640 * vertical, width = 480 * horizontal
+  const rise = Math.min(1, tide.age / .8)
+  const clock = reduced ? 0 : time
+  ctx.save()
+  ctx.globalAlpha = rise
+  ctx.fillStyle = '#0fb6e01f'
+  ctx.fillRect(0, top, width, floor - top)
+  const foam = (y: number) => {
+    ctx.strokeStyle = '#d8fbffa0'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    for (let x = 0; x <= width; x += 12) {
+      const wave = y + Math.sin(x * .045 + clock * 2.4) * 2.5
+      if (x) ctx.lineTo(x, wave)
+      else ctx.moveTo(x, wave)
+    }
+    ctx.stroke()
+  }
+  foam(top)
+  if (tide.dirs.length > 1) foam(split)
+  const left = (240 - channelWidth) * horizontal, right = (240 + channelWidth) * horizontal
+  if (tide.rip) {
+    ctx.fillStyle = '#5ff0ff2e'
+    ctx.fillRect(left, top, right - left, floor - top)
+  }
+  ctx.lineCap = 'round'
+  ctx.lineWidth = 3
+  ctx.strokeStyle = '#a9f4ff'
+  const gap = 88
+  for (let row = 0; row < 6; row++) {
+    const y = top + 26 + row * 47
+    for (let i = -1; i < width / gap + 1; i++) {
+      const home = (i + (row % 2) / 2) * gap
+      const flow = drift(home / horizontal, y / vertical).x
+      if (tide.rip && home > left && home < right) continue
+      const dir = Math.sign(flow)
+      const x = home + dir * ((clock * currentSpeed * horizontal) % gap)
+      if (!dir || (tide.rip && x > left && x < right)) continue
+      ctx.globalAlpha = .42 * rise * Math.min(1, Math.abs(flow) / currentSpeed)
+      chevron(ctx, x, y, dir, 0, 8)
+    }
+  }
+  if (tide.rip) {
+    ctx.globalAlpha = .6
+    for (let y = floor - (clock * 88) % 44; y > top; y -= 44) {
+      for (const x of [left + 32, right - 32]) chevron(ctx, x, y, 0, -1, 8)
+    }
+  }
+  if (tide.next && (reduced || Math.floor(time * 7) % 2 === 0)) {
+    ctx.globalAlpha = .95
+    ctx.strokeStyle = '#ffb02e'
+    ctx.lineWidth = 5
+    const { next } = tide
+    const bands = next.length > 1 ? [(top + split) / 2, (split + floor) / 2] : [(top + floor) / 2]
+    for (const [i, y] of bands.entries()) {
+      for (const x of [70, width - 70]) {
+        const dir = next.length ? next[i] : x < width / 2 ? 1 : -1
+        for (const step of [-14, 0, 14]) chevron(ctx, x + step, y, dir, 0, 12)
+      }
+    }
+  }
   ctx.restore()
 }

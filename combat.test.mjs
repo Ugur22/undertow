@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Combat, gateRow, laneX, columnRow, columnSites, runAim, perchY, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
+import { Combat, gateRow, laneX, columnRow, columnSites, runAim, perchY, waterline, bandSplit, currentSpeed, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
 import { JetAttitude, jetBodyPoint, jetWingPoint } from './src/jetMotion.ts'
 import {
   buySupply, sellSupply, supplies, equipment, outfit, price, readPilot, sell, settle,
@@ -972,7 +972,7 @@ test('each boss activates a distinct second phase at half hull and an overdrive 
   for (const [index, stage] of stages.entries()) {
     if (index > 0) assert.ok(stage.hp > stages[index - 1].hp)
     // Redesigned bosses have their own phase tests below.
-    if (['strait', 'hills', 'valley'].includes(stage.terrain)) continue
+    if (['strait', 'hills', 'valley', 'reef'].includes(stage.terrain)) continue
     const game = new Combat('slug', stage)
     const boss = opponent('boss')
     game.enemies.push(boss)
@@ -1413,7 +1413,6 @@ test('every campaign boss flies a distinct trajectory, uses unique Raptor weapon
   assert.equal(new Set(trajectories).size, stages.length)
   assert.equal(new Set(signatures).size, stages.length)
   assert.equal(railThemes.get('strait'), 'crimson')
-  assert.equal(railThemes.get('reef'), 'cyan')
   assert.equal(railThemes.get('hills'), 'amber')
   assert.equal(railThemes.get('city'), 'violet')
   assert.equal(railThemes.get('lake'), 'jade')
@@ -1830,4 +1829,70 @@ test('Kestrel stoops in phase one, weaves in phase two and lassos the jet in ove
     kinds.push([[...seen].sort().join('+'), fuse])
   }
   assert.deepEqual(kinds, [['stoop', 1.25], ['weave', 1.05], ['lasso+weave', .9]])
+})
+
+const riptide = (hp = 740) => {
+  const game = new Combat('slug', stages[2])
+  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 740, nextVolley: Infinity }
+  game.enemies.push(boss)
+  game.invincible = 1000
+  return { game, boss }
+}
+
+test('Riptide drags the jet and hostile rounds sideways, but only below the waterline', () => {
+  const { game } = riptide()
+  for (let i = 0; i < 120 * 2.5; i++) idle(game)
+  game.player.x = 240
+  const deep = { kind: 'orb', weapon: 'pulse', x: 100, y: waterline + 40, vx: 0, vy: 0 }
+  const dry = { ...deep, y: waterline - 40 }
+  game.shots.push(deep, dry)
+  for (let i = 0; i < 60; i++) idle(game)
+  assert.ok(Math.abs(game.player.x - 240 - currentSpeed / 2) < 2)
+  assert.ok(Math.abs(deep.x - 100 - currentSpeed / 2) < 2)
+  assert.equal(dry.x, 100)
+})
+
+test('a jet can hold its position against the current', () => {
+  const { game } = riptide()
+  for (let i = 0; i < 120 * 2.5; i++) idle(game)
+  const { x } = game.player
+  for (let i = 0; i < 60; i++) game.step(1 / 120, { dx: -1, dy: 0, fire: false, bomb: false })
+  assert.ok(game.player.x < x - 50)
+})
+
+test('the current warns before it turns and eases through the flip', () => {
+  const { game } = riptide()
+  while (!game.tide?.next) idle(game)
+  const { age, dirs } = game.tide
+  const flow = () => game.drift(240, 500).x
+  let last = flow(), jolt = 0
+  while (game.tide.next) idle(game)
+  assert.ok(game.tide.age - age >= .79)
+  assert.equal(game.tide.dirs[0], -dirs[0])
+  for (let i = 0; i < 90; i++) {
+    idle(game)
+    jolt = Math.max(jolt, Math.abs(flow() - last))
+    last = flow()
+  }
+  assert.ok(jolt < 5)
+  assert.equal(Math.sign(last), -dirs[0])
+})
+
+test('Riptide opposes two bands in phase two, then opens a rip that feeds a beam down the channel', () => {
+  const { game, boss } = riptide(370)
+  while (game.tide?.dirs.length !== 2) idle(game)
+  for (let i = 0; i < 80; i++) idle(game)
+  assert.equal(Math.sign(game.drift(240, bandSplit - 20).x), -Math.sign(game.drift(240, bandSplit + 20).x))
+  const beams = () => game.rails.filter(r => r.boss === boss)
+  assert.equal(beams().length, 0)
+  boss.hp = 180
+  while (!game.tide.rip) idle(game)
+  for (let i = 0; i < 80; i++) idle(game)
+  assert.ok(game.drift(80, 500).x > 0 && game.drift(400, 500).x < 0)
+  assert.ok(game.drift(240, 500).y < 0)
+  while (!beams().length) idle(game)
+  assert.equal(beams()[0].tint, 'cyan')
+  assert.equal(beams()[0].target.x, 240)
+  for (let i = 0; i < 120 * 8; i++) idle(game)
+  assert.ok(game.tide.rip)
 })
