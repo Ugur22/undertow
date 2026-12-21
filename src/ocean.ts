@@ -3,7 +3,6 @@ import { shoreWidth } from './landscapes/regionalPlans'
 import { focalOffset } from './landscapes/istanbul'
 import { istanbulArt } from './landscapes/istanbulArt'
 import { primitives, seeded } from './landscapes/drawing'
-import { cappadociaRoute } from './landscapes/cappadocia'
 import { regionalRoutes } from './landscapes/regionalRoutes'
 import type { Stage } from './campaign'
 import { viewWidth as WIDTH, viewHeight as VIEW, scrollSpeed, vertical } from './combat'
@@ -62,7 +61,7 @@ function* paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: (
   const pixels = ctx.createImageData(WIDTH, height)
   const data = pixels.data
   const sand = terrain === 'valley'
-    ? [0xaf9579, 0xb49b7e, 0xba9f80, 0xbfa486, 0xc5a98a, 0xc9ae8e, 0xcfb495, 0xd4bb9e, 0xd9c1a3]
+    ? [0x493237, 0x57403e, 0x674b45, 0x73554b, 0x805f50, 0x906c55, 0xa68065, 0xbd9370, 0xcda783]
     : [0x473b40, 0x514249, 0x5f4e4c, 0x72594e, 0x816659, 0x92755e, 0x9e8369, 0xb79c79, 0xcab28e]
   const banks = terrain === 'reef' || terrain === 'lake' || terrain === 'city' ? terrain : undefined
   const land = terrain === 'city'
@@ -516,7 +515,7 @@ const routes: Record<Stage['terrain'], Route> = { strait: istanbulArt, ...region
 let active: { route: Route; render: ReturnType<typeof sectionCache<Surface>> } | undefined
 
 export function drawLandscape(ctx: CanvasRenderingContext2D, scroll: number, time: number, terrain: Terrain = 'port') {
-  const route = terrain === 'port' ? undefined : terrain === 'valley' ? cappadociaRoute(routes.valley) : routes[terrain]
+  const route = terrain === 'port' ? undefined : routes[terrain]
   ctx.save()
   ctx.imageSmoothingEnabled = false
   if (route) {
@@ -528,7 +527,7 @@ export function drawLandscape(ctx: CanvasRenderingContext2D, scroll: number, tim
       ctx.drawImage(surface.map, 0, offset)
       animate(ctx, surface, time, offset)
     })
-    route.animate?.(ctx, time, scroll)
+    route.animate?.(ctx, time)
     ctx.restore()
     return route.label(scroll)
   }

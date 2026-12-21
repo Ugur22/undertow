@@ -4,7 +4,6 @@ import { briefings, defeats, radio, tips, victories, type Line } from './radio'
 import { drawAirframe, sprite, weapon } from './art'
 import { sound, enableAudio, toggleMute, setMusic, stopRadio } from './audio'
 import { campaignPortraitReward, Combat, horizontal, vertical, portraitReward, swarmSize, surgeDuration, type Loadout } from './combat'
-import { loadCappadocia } from './landscapes/cappadocia'
 import { FlightView, screenWidth, screenHeight, rail } from './render'
 import {
   bombCapacity, buySupply, supplyFull, sellSupply, supplies, equipment, slots, stages, storageKeys, price,
@@ -259,7 +258,6 @@ function route(announce = true) {
       <text class="place" x="${lx}" y="${ly}" text-anchor="${anchor}">${place}</text></g>`)
     if (!locked) (course.lastElementChild as SVGGElement).onclick = pick
   })
-  if (stage.terrain === 'valley') void loadCappadocia()
   const brief = document.createElement('div')
   brief.className = 'brief'
   brief.innerHTML = `<b>Target · ${stage.boss}</b><strong>${selected < pilot.cleared ? 'Replay' : '+' + stage.bonus + ' CR first clear'}</strong>
