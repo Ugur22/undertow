@@ -756,7 +756,7 @@ function act(action: string) {
       view = new FlightView(context)
       remaining = finish = 0
       changeMode('flight')
-      view.draw(game, 0, 0)
+      view.draw(game, 0)
       break
     }
     case 'pause': pause(); break
@@ -1028,17 +1028,15 @@ class Mission extends Phaser.Scene {
     const dt = Math.min(delta / 1000, .1)
     if (game.status !== 'playing') {
       finish += dt
-      view.draw(game, dt, 0)
+      view.draw(game, dt)
       if (finish >= view.resultDelay) result()
       return
     }
     remaining += dt
     const tick = 1 / 120
-    let steer = 0
     while (remaining >= tick && game.status === 'playing') {
       const input = controls()
       game.step(tick, input)
-      steer = input.dx
       if (bombPresses) bombPresses--
       horizonPressed = false
       if (game.bombs !== pilot.bombs || game.repair !== pilot.repair) {
@@ -1058,7 +1056,7 @@ class Mission extends Phaser.Scene {
     if (surgeButton.dataset.state === 'active') showSurge()
     if (game.loadout === 'eclipse' || game.loadout === 'swarm') showWeaponState()
     if (!game.hp) view.burst(game.player.x, game.player.y, 74, .75)
-    view.draw(game, dt, steer)
+    view.draw(game, dt)
   }
 }
 

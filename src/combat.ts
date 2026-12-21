@@ -529,6 +529,7 @@ export class Combat {
   invincible = 0
   status: 'playing' | 'won' | 'lost' = 'playing'
   player = { x: 240, y: 536 }
+  readonly playerVelocity = { x: 0, y: 0 }
   enemies: Enemy[] = []
   shots: Shot[] = []
   rails: Rail[] = []
@@ -601,9 +602,14 @@ export class Combat {
     this.invincible = Math.max(0, this.invincible - dt)
     const p = this.player
     const previousX = p.x
+    const previousY = p.y
     p.x = clamp(p.x + input.dx * flightSpeed * dt / horizontal, 26, 454)
     p.y = clamp(p.y + input.dy * flightSpeed * dt / vertical, 42, 598)
-    if (dt > 0) this.playerVx += ((p.x - previousX) / dt - this.playerVx) * (1 - Math.exp(-dt * 8))
+    if (dt > 0) {
+      this.playerVx += ((p.x - previousX) / dt - this.playerVx) * (1 - Math.exp(-dt * 8))
+      this.playerVelocity.x = clamp((p.x - previousX) * horizontal / (dt * flightSpeed), -1, 1)
+      this.playerVelocity.y = clamp((p.y - previousY) * vertical / (dt * flightSpeed), -1, 1)
+    }
     const bonuses = this.bonusSchedule
     while (this.nextBonus < bonuses.length && bonuses[this.nextBonus].at <= this.time) {
       this.pickups.push(bonuses[this.nextBonus++])
@@ -700,6 +706,8 @@ export class Combat {
       return r.y < 655
     })
     if (this.status !== 'playing') {
+      this.playerVelocity.x = 0
+      this.playerVelocity.y = 0
       this.shots.length = 0
       this.beams.length = 0
       this.arcs.length = 0

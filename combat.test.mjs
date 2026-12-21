@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Combat, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
+import { JetAttitude, jetBodyPoint, jetWingPoint } from './src/jetMotion.ts'
 import {
   buySupply, sellSupply, supplies, equipment, outfit, price, readPilot, sell, settle,
   slots, stages, isStowed, toggleStow, flightRack, tradeCandidate, trade,
@@ -1455,6 +1456,85 @@ test('a fresh pilot who dodges hazards can complete the route with upgrades fund
     assert.equal(pilot.cleared, index + 1, stage.place)
   }
   assert.equal(pilot.cleared, stages.length)
+})
+
+test('player velocity tracks actual flight motion across axes and levels out at screen edges', () => {
+  const game = new Combat('slug')
+  game.step(1 / 120, { dx: 1, dy: 0, fire: false, bomb: false })
+  assert.ok(Math.abs(game.playerVelocity.x - 1) < 1e-6)
+  assert.equal(game.playerVelocity.y, 0)
+
+  game.step(1 / 120, { dx: 0, dy: -1, fire: false, bomb: false })
+  assert.equal(game.playerVelocity.x, 0)
+  assert.ok(Math.abs(game.playerVelocity.y + 1) < 1e-6)
+
+  game.step(1 / 120, { dx: -Math.SQRT1_2, dy: Math.SQRT1_2, fire: false, bomb: false })
+  assert.ok(Math.abs(game.playerVelocity.x + Math.SQRT1_2) < 1e-6)
+  assert.ok(Math.abs(game.playerVelocity.y - Math.SQRT1_2) < 1e-6)
+
+  game.player = { x: 454, y: 42 }
+  game.step(1 / 120, { dx: 1, dy: -1, fire: false, bomb: false })
+  assert.deepEqual(game.playerVelocity, { x: 0, y: 0 })
+})
+
+test('jet attitude smoothly banks, yaws and pitches in response to horizontal, vertical and diagonal motion', () => {
+  const attitude = new JetAttitude()
+  const level = attitude.pose()
+  assert.equal(level.roll, 0)
+  assert.equal(level.pitch, 0)
+  assert.equal(level.yaw, 0)
+  assert.ok(Math.abs(level.scaleX - 1.13) < 1e-6)
+  assert.ok(Math.abs(level.scaleY - 1.12) < 1e-6)
+  assert.equal(level.throttle, 1)
+
+  // Bank right: positive roll & yaw, foreshortened span, raised left wing wider than dipped right wing.
+  for (let i = 0; i < 60; i++) attitude.update(1, 0, 1 / 60)
+  const right = attitude.pose()
+  assert.ok(right.roll > 0.9 && right.yaw > 0.24)
+  assert.ok(right.scaleX < level.scaleX)
+  assert.ok(right.leftWingScale > right.rightWingScale)
+  assert.ok(right.wingSkewY > 0 && right.canopyDx > 0 && right.finTipDx > 0)
+  assert.ok(right.vapor > 0.5)
+
+  // Surge up: negative pitch, elongated silhouette, roaring afterburner throttle, forward canopy/fin shift.
+  for (let i = 0; i < 60; i++) attitude.update(0, -1, 1 / 60)
+  const up = attitude.pose()
+  assert.ok(up.pitch < -0.9 && Math.abs(up.yaw) < 0.02)
+  assert.ok(up.scaleY > level.scaleY)
+  assert.ok(up.throttle > 1.7)
+  assert.ok(up.canopyDy < 0 && up.finTipDy < 0 && up.shadowDy < level.shadowDy)
+
+  // Pull down: positive nose-up pitch, foreshortened length, cut throttle, aft canopy/fin parallax.
+  for (let i = 0; i < 60; i++) attitude.update(0, 1, 1 / 60)
+  const down = attitude.pose()
+  assert.ok(down.pitch > 0.9)
+  assert.ok(down.scaleY < level.scaleY * 0.82)
+  assert.ok(down.throttle < 0.45)
+  assert.ok(down.canopyDy > 0 && down.finTipDy > 0 && down.shadowDy > level.shadowDy)
+
+  // Down-left combat flare couples roll, pitch and a wider yaw angle than up-left climb.
+  const climb = new JetAttitude()
+  const flare = new JetAttitude()
+  for (let i = 0; i < 60; i++) {
+    climb.update(-Math.SQRT1_2, -Math.SQRT1_2, 1 / 60)
+    flare.update(-Math.SQRT1_2, Math.SQRT1_2, 1 / 60)
+  }
+  assert.ok(climb.pose().yaw < 0 && flare.pose().yaw < climb.pose().yaw)
+  assert.ok(climb.pose().scaleY > flare.pose().scaleY)
+  assert.ok(climb.pose().throttle > flare.pose().throttle)
+
+  // Releasing controls smoothly returns to level flight, even across coarse frame deltas.
+  for (let i = 0; i < 20; i++) attitude.update(0, 0, 0.1)
+  const settled = attitude.pose()
+  assert.ok(Math.abs(settled.roll) < 1e-3 && Math.abs(settled.pitch) < 1e-3 && Math.abs(settled.yaw) < 1e-3)
+
+  // Hardpoint projection stays symmetric when level and tracks bank/yaw when turning.
+  const leftLevel = jetWingPoint(level, 300, 360, -15.5, -11.5)
+  const rightLevel = jetWingPoint(level, 300, 360, 15.5, -11.5)
+  assert.ok(Math.abs(leftLevel.x + rightLevel.x - 600) < 1e-6)
+  assert.ok(Math.abs(leftLevel.y - rightLevel.y) < 1e-6)
+  const noseRight = jetBodyPoint(right, 300, 360, 0, -23.5)
+  assert.ok(noseRight.x > 300)
 })
 
 if (process.env.CAMPAIGN_BALANCE) test('campaign balance across reaction speeds', () => {

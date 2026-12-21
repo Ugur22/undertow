@@ -1,5 +1,6 @@
 import type { Stage } from './campaign'
 import type { Loadout } from './combat'
+import type { JetPose } from './jetMotion'
 export type Sprite =
   | 'jet' | 'scout' | 'wing' | 'heavy' | 'heli' | 'interceptor' | 'skimmer' | 'hunter' | 'lancer' | 'turret' | 'boss'
   | 'slug' | 'spread' | 'salvo' | 'swarm' | 'orb' | 'drone' | 'droneBolt'
@@ -143,54 +144,251 @@ function palette(ctx: CanvasRenderingContext2D) {
   return { gradient, path }
 }
 
-function jet(ctx: CanvasRenderingContext2D) {
+function jetWingHalf(ctx: CanvasRenderingContext2D, side: 1 | -1, withFin = true, withRightShade = true) {
   const { gradient, path } = palette(ctx)
   const black = '#090e1b', brass = '#b97126', gold = '#ffcb68'
   const crimson = gradient(7, 25, 16, 40, '#fc5556', '#a6162b', '#4b0619', '#ec2e30')
   const armor = gradient(12, 0, 22, 0, '#131626', '#71798a', '#252b42', '#121220', '#41485a')
   const trim = gradient(0, 34, 20, 17, '#ff910e', '#fffab2', '#ac6828', '#ffe290')
-  for (const side of [1, -1]) {
-    ctx.save()
-    if (side < 0) { ctx.translate(52, 0); ctx.scale(-1, 1) }
-    path('M23 32L9 45 6 53 19 48 23 43Z', black, black, 1)
-    path('M21 35L10 45 7 51 18 45Z', crimson, brass)
-    path('M21 14L1 34 1 46 8 41 18 41 23 36Z', armor, black, 1.4)
-    path('M21 15L2 34 2 43 7 38 16 32Z', crimson, '#efb044', .55)
-    path('M21 15L2 33.5 2 35.5 19 19Z', trim)
-    path('M3 42L7 36 16 30 14 33 8 37Z', trim)
-    path('M3 38L11 29 5 34Z', '#ff796d')
-    path('M1 43V30L2 28 3 31V41Z', armor, black)
-    path('M1.3 36V30L2 28 2.4 35Z', '#fff0bd')
-    path('M9.6 26V17H11.4V26Z', '#d2e7fb', black, .65)
-    path('M8 28L10.5 22 13 27 12 35 9 37Z', armor, black)
-    path('M9 29H12V31H9Z', gold)
-    path('M14 30L18 13 23 19 23 45 21 51H15L13 43Z', armor, black, 1)
-    path('M14 28L18 14 21 20 18 18Z', trim)
-    path('M15 27L18 20 21 23 16 29Z', black, brass)
-    path('M15 43L16 32 19 28 21 42Z', gradient(15, 0, 21, 0, '#1b1b31', '#53586a', '#0a0a13'))
-    for (let i = 0; i < 4; i++) {
-      ctx.fillStyle = '#080c17'
-      ctx.fillRect(15, 35 + i * 1.6, 5, .85)
-    }
-    path('M14 43H22L21 51H15Z', armor, black)
-    path('M14.4 44H21.5V45H14.4Z', brass)
-    path('M15 48H21V51H15Z', '#00bbf1', '#101426')
-    path('M15.5 49.5H20.5V51H15.5Z', '#d9ffff')
-    path('M13 44L14 32 16 28 16 41 13 48Z', crimson, gold, .45)
-    if (side < 0) path('M22 16L1 34 1 45 8 40 14 41 19 49Z', '#17082229')
-    ctx.restore()
+  ctx.save()
+  if (side < 0) { ctx.translate(52, 0); ctx.scale(-1, 1) }
+  path('M23 32L9 45 6 53 19 48 23 43Z', black, black, 1)
+  path('M21 35L10 45 7 51 18 45Z', crimson, brass)
+  path('M21 14L1 34 1 46 8 41 18 41 23 36Z', armor, black, 1.4)
+  path('M21 15L2 34 2 43 7 38 16 32Z', crimson, '#efb044', .55)
+  path('M21 15L2 33.5 2 35.5 19 19Z', trim)
+  path('M3 42L7 36 16 30 14 33 8 37Z', trim)
+  path('M3 38L11 29 5 34Z', '#ff796d')
+  path('M1 43V30L2 28 3 31V41Z', armor, black)
+  path('M1.3 36V30L2 28 2.4 35Z', '#fff0bd')
+  path('M9.6 26V17H11.4V26Z', '#d2e7fb', black, .65)
+  path('M8 28L10.5 22 13 27 12 35 9 37Z', armor, black)
+  path('M9 29H12V31H9Z', gold)
+  path('M14 30L18 13 23 19 23 45 21 51H15L13 43Z', armor, black, 1)
+  path('M14 28L18 14 21 20 18 18Z', trim)
+  path('M15 27L18 20 21 23 16 29Z', black, brass)
+  path('M15 43L16 32 19 28 21 42Z', gradient(15, 0, 21, 0, '#1b1b31', '#53586a', '#0a0a13'))
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = '#080c17'
+    ctx.fillRect(15, 35 + i * 1.6, 5, .85)
   }
+  path('M14 43H22L21 51H15Z', armor, black)
+  path('M14.4 44H21.5V45H14.4Z', brass)
+  path('M15 48H21V51H15Z', '#00bbf1', '#101426')
+  path('M15.5 49.5H20.5V51H15.5Z', '#d9ffff')
+  if (withFin) path('M13 44L14 32 16 28 16 41 13 48Z', crimson, gold, .45)
+  if (side < 0 && withRightShade) path('M22 16L1 34 1 45 8 40 14 41 19 49Z', '#17082229')
+  ctx.restore()
+}
+
+function jetBodyLayer(ctx: CanvasRenderingContext2D) {
+  const { gradient, path } = palette(ctx)
+  const black = '#090e1b', gold = '#ffcb68'
+  const trim = gradient(0, 34, 20, 17, '#ff910e', '#fffab2', '#ac6828', '#ffe290')
   const body = gradient(19, 0, 33, 0, '#0f1122', '#707589', '#272942', '#4b4d60', '#11152a', '#080a11')
   path('M26 1Q30 9 31 19L33 38 29 47 26 52 23 47 19 38 21 19Q22 9 26 1Z', body, black, 1)
   path('M26 1L23 14 26 10 29 14Z', trim)
-  path('M26 10Q19 17 22 29L26 32 30 29Q33 17 26 10Z', black, gold, .7)
-  const glass = gradient(22, 16, 30, 25, '#14334b', '#38dcf4', '#015672', '#092941', '#021321')
-  path('M26 12Q21 17 22.8 27L26 29 29.2 27Q31 17 26 12Z', glass, '#0a485c')
-  path('M26 13Q23 19 23.5 24L24.6 18 27 17Z', '#dcffff')
   path('M20.5 29L26 32 31.5 29 31.5 37 26 45 20.5 37Z', '#890e23', gold, .65)
   path('M22 34C22 42 30 42 30 34C29 39 23 39 22 34Z', gold)
   path('M26 31L26.7 33.1 29 33.1 27.1 34.4 27.8 36.6 26 35.3 24.2 36.6 24.9 34.4 23 33.1 25.3 33.1Z', '#fff6a4')
   path('M26 44L27 47 26 51 25 47Z', gold)
+}
+
+function jetCanopyLayer(ctx: CanvasRenderingContext2D) {
+  const { gradient, path } = palette(ctx)
+  const black = '#090e1b', gold = '#ffcb68'
+  path('M26 10Q19 17 22 29L26 32 30 29Q33 17 26 10Z', black, gold, .7)
+  const glass = gradient(22, 16, 30, 25, '#14334b', '#38dcf4', '#015672', '#092941', '#021321')
+  path('M26 12Q21 17 22.8 27L26 29 29.2 27Q31 17 26 12Z', glass, '#0a485c')
+  path('M26 13Q23 19 23.5 24L24.6 18 27 17Z', '#dcffff')
+}
+
+function jet(ctx: CanvasRenderingContext2D) {
+  jetWingHalf(ctx, 1, true, true)
+  jetWingHalf(ctx, -1, true, true)
+  jetBodyLayer(ctx)
+  jetCanopyLayer(ctx)
+}
+
+function tintedLayer(key: string, source: HTMLCanvasElement, color: string) {
+  const id = key + ':' + color
+  const saved = cache.get(id)
+  if (saved) return saved
+  const image = document.createElement('canvas')
+  image.width = source.width
+  image.height = source.height
+  const ctx = image.getContext('2d')!
+  ctx.drawImage(source, 0, 0)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, image.width, image.height)
+  cache.set(id, image)
+  return image
+}
+
+function jetLayers() {
+  const left = illustration('jet-wing-left', 52, 56, ctx => jetWingHalf(ctx, 1, false, false))
+  const right = illustration('jet-wing-right', 52, 56, ctx => jetWingHalf(ctx, -1, false, false))
+  const body = illustration('jet-body', 52, 56, jetBodyLayer)
+  const canopy = illustration('jet-canopy', 52, 56, jetCanopyLayer)
+  return { left, right, body, canopy }
+}
+
+function drawVerticalFin(ctx: CanvasRenderingContext2D, pose: JetPose, wingSide: -1 | 1, shadowColor?: string) {
+  const wingScale = wingSide < 0 ? pose.leftWingScale : pose.rightWingScale
+  const rx0 = wingSide * 10.2 * wingScale
+  const ry0 = 0.5 + wingSide * 10.2 * pose.wingSkewY
+  const rx1 = wingSide * 12.2 * wingScale
+  const ry1 = 19.5 + wingSide * 12.2 * pose.wingSkewY
+  const tx0 = rx0 + pose.finTipDx * 0.72 + wingSide * 1.15
+  const ty0 = ry0 + 3.8 + pose.finTipDy * 0.72
+  const tx1 = rx1 + pose.finTipDx + wingSide * 0.8
+  const ty1 = ry1 - 1.2 + pose.finTipDy
+
+  ctx.beginPath()
+  ctx.moveTo(rx0, ry0)
+  ctx.lineTo(tx0, ty0)
+  ctx.lineTo(tx1, ty1)
+  ctx.lineTo(rx1, ry1)
+  ctx.closePath()
+  if (shadowColor) {
+    ctx.fillStyle = shadowColor
+    ctx.fill()
+    return
+  }
+  const lit = wingSide * pose.roll <= 0
+  ctx.fillStyle = lit ? '#e0353f' : '#891327'
+  ctx.fill()
+  ctx.strokeStyle = '#090e1b'
+  ctx.lineWidth = 0.75
+  ctx.stroke()
+  // Bright gold leading edge along the swept fin spine.
+  ctx.beginPath()
+  ctx.moveTo(rx0, ry0)
+  ctx.lineTo(tx0, ty0)
+  ctx.lineTo(tx1, ty1)
+  ctx.strokeStyle = lit ? '#ffdf85' : '#cf8a38'
+  ctx.lineWidth = 0.65
+  ctx.stroke()
+}
+
+export interface JetRenderHooks {
+  onWingUnder?: (wingSide: -1 | 1) => void
+  onWingOver?: (wingSide: -1 | 1) => void
+  onBodyOver?: () => void
+}
+
+export function drawJetAirframe(ctx: CanvasRenderingContext2D, pose: JetPose, hooks?: JetRenderHooks) {
+  const { left, right, body, canopy } = jetLayers()
+  const order: (-1 | 1)[] = pose.roll >= 0 ? [1, -1] : [-1, 1]
+  const baseAlpha = ctx.globalAlpha
+
+  for (const wingSide of order) {
+    const wingScale = wingSide < 0 ? pose.leftWingScale : pose.rightWingScale
+    const wingSprite = wingSide < 0 ? left : right
+    const wingKey = wingSide < 0 ? 'jet-wing-left' : 'jet-wing-right'
+    ctx.save()
+    ctx.transform(wingScale, pose.wingSkewY, 0, 1, 0, 0)
+    hooks?.onWingUnder?.(wingSide)
+    ctx.drawImage(wingSprite, -26, -28, 52, 56)
+
+    // Dynamic roll & baseline directional lighting on each wing half.
+    const light = -wingSide * pose.roll + (wingSide < 0 ? 0.06 : -0.14)
+    if (light > 0.04) {
+      ctx.globalAlpha = baseAlpha * Math.min(0.26, light * 0.22)
+      ctx.drawImage(tintedLayer(wingKey, wingSprite, '#fff2cf'), -26, -28, 52, 56)
+      ctx.globalAlpha = baseAlpha
+    } else if (light < -0.04) {
+      ctx.globalAlpha = baseAlpha * Math.min(0.46, -light * 0.34)
+      ctx.drawImage(tintedLayer(wingKey, wingSprite, '#070a22'), -26, -28, 52, 56)
+      ctx.globalAlpha = baseAlpha
+    }
+    hooks?.onWingOver?.(wingSide)
+    ctx.restore()
+  }
+
+  // Raised center fuselage with subtle pitch shading.
+  ctx.save()
+  ctx.translate(pose.bodyDx, pose.bodyDy)
+  ctx.drawImage(body, -26, -28, 52, 56)
+  if (Math.abs(pose.pitch) > 0.05) {
+    const shade = ctx.createLinearGradient(0, -27, 0, 24)
+    if (pose.pitch > 0) {
+      // Nose pitched up toward camera: nose brightens, tail drops into shade.
+      const k = Math.min(1, pose.pitch)
+      shade.addColorStop(0, `rgba(255,244,214,${(0.24 * k).toFixed(3)})`)
+      shade.addColorStop(0.48, 'rgba(255,244,214,0)')
+      shade.addColorStop(1, `rgba(7,10,30,${(0.32 * k).toFixed(3)})`)
+    } else {
+      // Surging forward: nose dips slightly, rear catches cyan afterburner glow.
+      const k = Math.min(1, -pose.pitch)
+      shade.addColorStop(0, `rgba(7,12,32,${(0.18 * k).toFixed(3)})`)
+      shade.addColorStop(0.55, 'rgba(80,230,255,0)')
+      shade.addColorStop(1, `rgba(80,235,255,${(0.22 * k).toFixed(3)})`)
+    }
+    ctx.fillStyle = shade
+    ctx.beginPath()
+    ctx.moveTo(0, -27)
+    ctx.quadraticCurveTo(4, -19, 5, -9)
+    ctx.lineTo(7, 10)
+    ctx.lineTo(3, 19)
+    ctx.lineTo(0, 24)
+    ctx.lineTo(-3, 19)
+    ctx.lineTo(-7, 10)
+    ctx.lineTo(-5, -9)
+    ctx.quadraticCurveTo(-4, -19, 0, -27)
+    ctx.closePath()
+    ctx.fill()
+  }
+  hooks?.onBodyOver?.()
+  ctx.restore()
+
+  // Raised bubble cockpit canopy with 3D parallax and shifting specular glint.
+  ctx.save()
+  ctx.translate(pose.canopyDx, pose.canopyDy)
+  ctx.drawImage(canopy, -26, -28, 52, 56)
+  if (Math.abs(pose.roll) > 0.04 || Math.abs(pose.pitch) > 0.04) {
+    ctx.fillStyle = 'rgba(225, 255, 255, 0.38)'
+    ctx.beginPath()
+    ctx.ellipse(-0.9 - pose.roll * 1.4, -11.2 - pose.pitch * 1.8, 1.35, 3.6, -pose.roll * 0.25, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+
+  // Tall twin vertical tail fins leaning in 3D with roll and pitch.
+  for (const wingSide of order) {
+    drawVerticalFin(ctx, pose, wingSide)
+  }
+}
+
+export function drawJetShadow(ctx: CanvasRenderingContext2D, pose: JetPose, x: number, y: number) {
+  const { left, right, body } = jetLayers()
+  const shadow = '#010c22'
+  const leftMask = tintedLayer('jet-wing-left', left, shadow)
+  const rightMask = tintedLayer('jet-wing-right', right, shadow)
+  const bodyMask = tintedLayer('jet-body', body, shadow)
+  const order: (-1 | 1)[] = pose.roll >= 0 ? [1, -1] : [-1, 1]
+
+  ctx.save()
+  ctx.globalAlpha = pose.shadowAlpha
+  ctx.translate(x + pose.shadowDx, y + pose.shadowDy)
+  ctx.rotate(pose.yaw)
+  ctx.scale(pose.scaleX * 0.92, pose.scaleY * 0.92)
+  for (const wingSide of order) {
+    const wingScale = wingSide < 0 ? pose.leftWingScale : pose.rightWingScale
+    ctx.save()
+    ctx.transform(wingScale, pose.wingSkewY, 0, 1, 0, 0)
+    ctx.drawImage(wingSide < 0 ? leftMask : rightMask, -26, -28, 52, 56)
+    ctx.restore()
+  }
+  ctx.save()
+  ctx.translate(pose.bodyDx, pose.bodyDy)
+  ctx.drawImage(bodyMask, -26, -28, 52, 56)
+  ctx.restore()
+  for (const wingSide of order) {
+    drawVerticalFin(ctx, pose, wingSide, shadow)
+  }
+  ctx.restore()
 }
 
 const repair = new Image()

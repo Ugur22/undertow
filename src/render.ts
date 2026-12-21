@@ -1,9 +1,10 @@
-import { sprite, spriteScale, type Sprite } from './art'
+import { drawJetAirframe, drawJetShadow, sprite, spriteScale, type Sprite } from './art'
 import { sound } from './audio'
 import {
   type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning,
-  horizontal, vertical, viewWidth as WIDTH, viewHeight as VIEW,
+  horizontal, vertical, scrollSpeed, viewWidth as WIDTH, viewHeight as VIEW,
 } from './combat'
+import { JetAttitude, jetBodyPoint, jetWingPoint, type JetPose } from './jetMotion'
 import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
 import {
@@ -55,7 +56,8 @@ export class FlightView {
   private droneFlash = 0
   private damage = 0
   private pickupNotice?: { text: string; life: number }
-  private bank = 0
+  private attitude = new JetAttitude()
+  private wingTrails: { x: number; y: number; age: number; strength: number; cut: boolean }[][] = [[], []]
   private smoke: { x: number; y: number; vx: number; vy: number; age: number }[] = []
   private lastPuff = 0
   private detonations: { x: number; y: number; age: number; hyper: boolean }[] = []
@@ -376,11 +378,51 @@ export class FlightView {
     ctx.restore()
   }
 
-  draw(game: Combat, dt: number, steer: number) {
+  private updateWingTrails(pose: JetPose, player: { x: number; y: number }, alive: boolean, dt: number) {
+    const drift = scrollSpeed * vertical * dt * 2.4
+    const maxAge = 0.24
+    const active = alive && !reducedMotion.matches && pose.vapor > 0.05
+    for (let i = 0; i < 2; i++) {
+      const trail = this.wingTrails[i]
+      for (const point of trail) {
+        point.age += dt
+        point.y += drift
+      }
+      while (trail.length && trail[0].age >= maxAge) trail.shift()
+      if (active) {
+        const tip = jetWingPoint(pose, player.x, player.y, i === 0 ? -24.5 : 24.5, 13.5)
+        const prev = trail[trail.length - 1]
+        const cut = !prev || prev.age > 0.045
+        trail.push({ x: tip.x, y: tip.y, age: 0, strength: pose.vapor, cut })
+      }
+    }
+    if (!alive || reducedMotion.matches) return
+    const ctx = this.ctx
+    ctx.save()
+    ctx.lineCap = 'round'
+    for (const trail of this.wingTrails) {
+      for (let i = 1; i < trail.length; i++) {
+        const a = trail[i - 1], b = trail[i]
+        if (b.cut) continue
+        const fade = Math.max(0, 1 - b.age / maxAge)
+        ctx.strokeStyle = `rgba(218, 248, 255, ${(0.36 * b.strength * fade).toFixed(3)})`
+        ctx.lineWidth = 0.7 + 1.1 * fade
+        ctx.beginPath()
+        ctx.moveTo(a.x, a.y)
+        ctx.lineTo(b.x, b.y)
+        ctx.stroke()
+      }
+    }
+    ctx.restore()
+  }
+
+  draw(game: Combat, dt: number) {
     const ctx = this.ctx
     const time = game.time + (reducedMotion.matches ? 0 : this.wreck?.age ?? 0)
     const player = project(game.player)
     const enemies = game.enemies.map(enemy => ({ ...enemy, ...project(enemy) }))
+    this.attitude.update(game.playerVelocity.x, game.playerVelocity.y, dt, reducedMotion.matches)
+    const pose = this.attitude.pose()
     ctx.save()
     const scale = ctx.canvas.width / screenWidth
     ctx.setTransform(scale, 0, 0, scale, rail * scale, 0)
@@ -396,8 +438,8 @@ export class FlightView {
     for (const e of enemies) {
       if (e.kind !== 'turret') this.image(e.kind, e.x - 16, e.y + 43, '#010c22', game.stage?.terrain)
     }
-    if (game.hp > 0) this.image('jet', player.x - 24, player.y - 33, '#010c22')
     ctx.globalAlpha = 1
+    if (game.hp > 0) drawJetShadow(ctx, pose, player.x, player.y)
     this.drawDetonations(dt)
     if (this.wreck) this.breakup(dt, game.stage)
     if (game.well) gravityWell(ctx, game.well, reducedMotion.matches)
@@ -521,19 +563,15 @@ export class FlightView {
       const start = project(arc.from), end = project(arc.to)
       eclipseArc(ctx, start.x, start.y, end.x, end.y, arc.bend, arc.life)
     }
-    this.bank += (steer - this.bank) * (1 - Math.exp(-14 * dt))
-    const jetScaleX = 1.13 - Math.abs(this.bank) * .25
-    const jetTilt = this.bank * .09
-    const cos = Math.cos(jetTilt), sin = Math.sin(jetTilt)
+    this.updateWingTrails(pose, player, game.hp > 0, dt)
     for (const beam of game.beams) {
-      const sx = beam.offset * jetScaleX
-      const sy = (beam.to ? -23.5 : -11.5) * 1.12
-      const x = player.x + sx * cos - sy * sin
-      const y = player.y + sx * sin + sy * cos
-      const end = beam.to ? project(beam.to) : { x, y: 0 }
+      const origin = beam.to
+        ? jetBodyPoint(pose, player.x, player.y, beam.offset, -23.5)
+        : jetWingPoint(pose, player.x, player.y, beam.offset, -11.5)
+      const end = beam.to ? project(beam.to) : { x: origin.x, y: 0 }
       ctx.save()
       ctx.globalAlpha = Math.min(1, beam.life * 12)
-      beamLine(ctx, x, y, end.x, end.y, beam.to ? '#da76ff' : '#48aaff')
+      beamLine(ctx, origin.x, origin.y, end.x, end.y, beam.to ? '#da76ff' : '#48aaff')
       ctx.restore()
     }
     if (game.hp > 0) {
@@ -543,36 +581,47 @@ export class FlightView {
       const muzzleY = inner ? -16 : -13
       ctx.save()
       ctx.translate(player.x, player.y)
-      ctx.rotate(jetTilt)
-      ctx.scale(jetScaleX, 1.12)
+      ctx.rotate(pose.yaw)
+      ctx.scale(pose.scaleX, pose.scaleY)
       if (!game.well && game.invincible > 0 && Math.floor(time * 12) % 2) ctx.globalAlpha = .55
-      for (const side of [-1, 1]) {
-        plume(ctx, side * 7.5, 23, 12 + Math.round(3 * Math.sin(time * 79)))
-        if (inner) {
-          ctx.fillStyle = '#090e1b'
-          ctx.fillRect(side * 7.1 - 1.3, -19.5, 2.6, 5.5)
-          ctx.fillStyle = '#d2e7fb'
-          ctx.fillRect(side * 7.1 - .75, -18.8, 1.5, 4.5)
-        }
-        if (this.muzzle > 0) {
-          glow(ctx, '#ffab3a', side * muzzleX, muzzleY, inner ? 10 : 12, inner ? 17 : 19)
-          ctx.fillStyle = '#fffccf'
-          ctx.fillRect(side * muzzleX - 1, muzzleY - 4, 2, 6)
-        }
-      }
-      this.image('jet', 0, 0)
-      if (surging || game.loadout === 'laser') {
-        for (const side of [-1, 1]) {
-          glow(ctx, '#48aaff', side * 15.5, -11.5, 8)
-          ctx.fillStyle = '#dff8ff'
-          ctx.fillRect(side * 15.5 - .8, -12.3, 1.6, 1.6)
-        }
-      }
-      if (surging || game.loadout === 'tracker') {
-        glow(ctx, '#da76ff', 0, -26.5, 8)
-        ctx.fillStyle = '#fff2ff'
-        ctx.fillRect(-.8, -27.3, 1.6, 1.6)
-      }
+      drawJetAirframe(ctx, pose, {
+        onWingUnder: side => {
+          const flame = (12 + 3 * Math.sin(time * 79 + side)) * pose.throttle * (1 - side * pose.roll * .12)
+          ctx.save()
+          ctx.translate(side * 7.5, 23)
+          ctx.rotate(-pose.roll * .14)
+          plume(ctx, 0, 0, Math.max(4, Math.round(flame)))
+          if (pose.throttle > 1.32) {
+            glow(ctx, '#b8ffff', 0, 4, 10, flame * .9)
+          }
+          ctx.restore()
+          if (inner) {
+            ctx.fillStyle = '#090e1b'
+            ctx.fillRect(side * 7.1 - 1.3, -19.5, 2.6, 5.5)
+            ctx.fillStyle = '#d2e7fb'
+            ctx.fillRect(side * 7.1 - .75, -18.8, 1.5, 4.5)
+          }
+          if (this.muzzle > 0) {
+            glow(ctx, '#ffab3a', side * muzzleX, muzzleY, inner ? 10 : 12, inner ? 17 : 19)
+            ctx.fillStyle = '#fffccf'
+            ctx.fillRect(side * muzzleX - 1, muzzleY - 4, 2, 6)
+          }
+        },
+        onWingOver: side => {
+          if (surging || game.loadout === 'laser') {
+            glow(ctx, '#48aaff', side * 15.5, -11.5, 8)
+            ctx.fillStyle = '#dff8ff'
+            ctx.fillRect(side * 15.5 - .8, -12.3, 1.6, 1.6)
+          }
+        },
+        onBodyOver: () => {
+          if (surging || game.loadout === 'tracker') {
+            glow(ctx, '#da76ff', 0, -26.5, 8)
+            ctx.fillStyle = '#fff2ff'
+            ctx.fillRect(-.8, -27.3, 1.6, 1.6)
+          }
+        },
+      })
       ctx.restore()
     }
     for (const effect of this.effects) {
