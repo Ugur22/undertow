@@ -2204,3 +2204,98 @@ test('the Horizon and Eclipse take recorded rounds for good', () => {
   assert.ok(again.game.eclipse.captured > 0)
   assert.ok(!again.game.shots.includes(round))
 })
+
+test('Riptide leaves the gap where the water carries it beside the jet', () => {
+  for (const hp of [740, 370]) {
+    for (const x of [120, 240, 360]) {
+      const { game, boss } = riptide(hp)
+      game.waves.length = 0
+      game.bossEscort = () => {}
+      boss.nextVolley = 2.2
+      const curtains = []
+      let known = new Set()
+      for (let i = 0; i < 120 * 24; i++) {
+        Object.assign(game.player, { x, y: 536 })
+        const volley = boss.volleys
+        idle(game)
+        const fresh = game.shots.filter(s => s.weapon === 'pulse' && !known.has(s))
+        known = new Set(game.shots)
+        if (fresh.length) curtains.push({ gap: x + (volley % 2 ? 46 : -46), shots: fresh, nearest: Infinity })
+        for (const c of curtains) {
+          for (const s of c.shots) if (Math.abs(s.y - 536) < 1.5) c.nearest = Math.min(c.nearest, Math.abs(s.x - c.gap))
+        }
+      }
+      assert.ok(curtains.length > 10)
+      const open = curtains.filter(c => c.nearest > 20).length
+      assert.ok(open / curtains.length > .9, `${hp} at ${x}: ${open} of ${curtains.length}`)
+    }
+  }
+})
+
+test('the rip beam reaches a jet that lets the channel lift it', () => {
+  const { game } = riptide(180)
+  while (!game.tide?.rip) idle(game)
+  game.player.x = 240
+  for (let i = 0; i < 120 * 8; i++) idle(game)
+  assert.ok(game.player.y < waterline + 1)
+  game.bossVolley = game.bossEscort = () => {}
+  game.shots.length = game.waves.length = 0
+  game.enemies = game.enemies.filter(e => e.kind === 'boss')
+  game.invincible = 0
+  for (let i = 0; i < 120 * 6; i++) idle(game)
+  assert.ok(game.hp < 100)
+})
+
+test('the middle of a lasso is a refuge', () => {
+  for (const x of [150, 240, 330]) {
+    const { game, boss } = kestrel(120)
+    game.waves.length = 0
+    game.bossEscort = () => {}
+    while (boss.run?.kind !== 'lasso') {
+      Object.assign(game.player, { x, y: 430 })
+      idle(game)
+    }
+    game.invincible = 0
+    Object.assign(game.player, boss.run.via)
+    while (boss.run) idle(game)
+    for (let i = 0; i < 120 * 1.3; i++) idle(game)
+    assert.equal(game.hp, 100)
+  }
+})
+
+test('the Horizon breaks off a run and Kestrel climbs back without jumping', () => {
+  for (const lead of [-.3, .7]) {
+    const game = new Combat('slug', stages[1], { ...readPilot('campaign'), horizon: true })
+    const boss = { ...opponent('boss'), y: -59, age: 0, hp: 560, maxHp: 560, nextVolley: Infinity }
+    game.enemies.push(boss)
+    game.waves.length = 0
+    while (!boss.run || boss.age < boss.run.at + lead) idle(game)
+    game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false, horizon: true })
+    let largest = 0
+    while (game.well || !boss.run) {
+      const { x, y } = boss
+      idle(game)
+      largest = Math.max(largest, Math.hypot(boss.x - x, boss.y - y))
+      if (game.well) assert.ok(!boss.run && !boss.armored && !game.rails.length)
+    }
+    assert.ok(largest < 10, String(largest))
+    assert.ok(Math.abs(boss.run.from.y - perchY) < 8)
+  }
+})
+
+test('Kestrel never charges his guns for a run and always warns before the first volley after it', () => {
+  const { game, boss } = kestrel()
+  boss.nextVolley = 2.2
+  let landed = 0, ran = false
+  for (let i = 0; i < 120 * 40; i++) {
+    const { volleys } = boss
+    idle(game)
+    if (boss.run) {
+      assert.equal(boss.windup, 0)
+      ran = true
+      landed = boss.age
+    }
+    if (ran && boss.volleys > volleys) assert.ok(boss.age - landed >= .5)
+  }
+  assert.ok(ran)
+})

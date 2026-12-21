@@ -39,6 +39,10 @@ export const laneX = (lane: number) => (lane + .5) * laneWidth
 export type Run = { kind: 'stoop' | 'weave' | 'lasso'; at: number; time: number; from: Point; to: Point; via: Point }
 export const runAim = .6
 export const perchY = 118
+// Wide enough that the middle of the loop is a real refuge from both the hull and the trail.
+export const lassoRadius = 120
+// Mid-run Kestrel flies nose-first, so contact is a circle in screen pixels instead of the level-flight box.
+export const runContact = 60
 export function runPoint({ kind, from, to, via }: Run, u: number): Point {
   if (kind === 'stoop') {
     const cx = 2 * via.x - (from.x + to.x) / 2, cy = 2 * via.y - (from.y + to.y) / 2
@@ -50,7 +54,7 @@ export function runPoint({ kind, from, to, via }: Run, u: number): Point {
     return { x: from.x + (to.x - from.x) * u + 110 * Math.sin(3 * Math.PI * u) * dip, y: from.y + (via.y - from.y) * dip }
   }
   // Lasso: drop onto a ring around where the jet was, loop it once, then climb back to the far perch.
-  const r = 108, top = { x: via.x, y: via.y - r }
+  const r = lassoRadius, top = { x: via.x, y: via.y - r }
   if (u < .2) {
     const k = u / .2
     return { x: from.x + (top.x - from.x) * k, y: from.y + (top.y - from.y) * k }
@@ -173,6 +177,7 @@ type Enemy = Point & {
   perch?: number
   runs?: number
   trail?: Point
+  home?: Point
   sidestep?: number
   diveX?: number
   nextSpecial?: number
@@ -630,6 +635,7 @@ export class Combat {
   uplink?: Uplink
   tape?: Tape
   private playerVx = 0
+  private nextCrackle = 0
   beams: Beam[] = []
   eclipse = { charge: 0, captured: 0, cooldown: 0, rechargeTime: eclipseCooldown }
   arcs: { from: Point; to: Point; bend: number; life: number }[] = []
@@ -778,7 +784,11 @@ export class Combat {
       const { x, y, ux, uy, length } = railPath(rail)
       if (before > railCharge && !rail.contrail) this.emit('charge', { x: x / horizontal, y: y / vertical })
       if (rail.countdown > 0) return true
-      if (before > 0) this.emit('rail', { x: x / horizontal, y: y / vertical })
+      // A run lights some twenty trail segments in a row; one ignition sound covers several.
+      if (before > 0 && (!rail.contrail || this.time >= this.nextCrackle)) {
+        this.emit('rail', { x: x / horizontal, y: y / vertical })
+        if (rail.contrail) this.nextCrackle = this.time + .35
+      }
       const dx = p.x * horizontal - x, dy = p.y * vertical - y
       const along = dx * ux + dy * uy
       const across = dx * uy - dy * ux
@@ -798,7 +808,9 @@ export class Combat {
       if (!this.well && firingLances(e)
         && p.y > e.y + 21 && Math.abs(Math.abs(p.x - e.x) - lanceOffset) < 9) this.hurt(14)
       const { w, h } = fleet[e.kind]
-      if (Math.abs(e.x - p.x) < w && Math.abs(e.y - p.y) < h) this.hurt(20)
+      const running = e.run && e.age >= e.run.at
+      if (running ? Math.hypot((e.x - p.x) * horizontal, (e.y - p.y) * vertical) < runContact
+        : Math.abs(e.x - p.x) < w && Math.abs(e.y - p.y) < h) this.hurt(20)
       return true
     })
     this.repairs = this.repairs.filter(r => {
@@ -1364,7 +1376,7 @@ export class Combat {
       }
       e.y = -59 + entry * (150 + lunge) + Math.sin(t * 1.5) * 6
     } else if (terrain === 'valley') {
-      this.advanceKestrel(e, level)
+      this.advanceKestrel(e, dt, level)
     } else if (terrain === 'reef') {
       // Riptide: fluid tidal surge and ebb across reef currents.
       const u = paced * .68
@@ -1447,8 +1459,20 @@ export class Combat {
   }
 
   // Kestrel perches to be shot, marks a run, then rips through it too fast to hit, leaving a burning fuse behind.
-  private advanceKestrel(e: Enemy, level: number) {
+  private advanceKestrel(e: Enemy, dt: number, level: number) {
     const t = e.age
+    if (this.well) {
+      // The Horizon breaks off the run. He holds a steady base to be tugged from while he climbs back to the perch.
+      e.run = e.trail = undefined
+      e.armored = false
+      const home = e.home ??= { x: e.x, y: e.y }
+      home.y += clamp(perchY - home.y, -240 * dt, 240 * dt)
+      e.x = home.x
+      e.y = home.y
+      e.perch = t + 1.2
+      return
+    }
+    e.home = undefined
     if (t < 2) {
       e.y = -59 + Math.min(1, (t * 88) / 177) * (perchY + 59)
       return
@@ -1456,7 +1480,7 @@ export class Combat {
     e.perch ??= t + 1.2
     const run = e.run
     if (!run) {
-      e.y = perchY + Math.sin(t * 2.2) * 5
+      e.y += clamp(perchY + Math.sin(t * 2.2) * 5 - e.y, -240 * dt, 240 * dt)
       if (t < e.perch) return
       const runs = e.runs ?? 0
       const kind = level === 2 ? (runs % 2 ? 'weave' : 'lasso') : level === 1 ? 'weave' : 'stoop'
@@ -1466,6 +1490,8 @@ export class Combat {
         : kind === 'weave' ? { x: 240, y: clamp(this.player.y, 420, 540) }
         : { x: clamp(this.player.x, 130, 350), y: clamp(this.player.y, 380, 480) }
       e.run = { kind, at: t + runAim, time: kind === 'lasso' ? 2.4 : kind === 'weave' ? 2.1 : 1.4, from: { x: e.x, y: e.y }, to, via }
+      // Hold fire until he lands, so the guns never glow for a volley that cannot come.
+      e.nextVolley = Math.max(e.nextVolley, e.run.at + e.run.time + volleyWarning + .1)
       return
     }
     if (t < run.at) return
@@ -1489,8 +1515,7 @@ export class Combat {
   }
 
   // How the water moves at a point: one band, two opposed bands, or in overdrive a rip that feeds a channel toward the boss.
-  drift(x: number, y: number) {
-    const tide = this.tide
+  drift(x: number, y: number, tide = this.tide) {
     if (!tide || y < waterline) return { x: 0, y: 0 }
     const rise = Math.min(1, tide.age / .8)
     const band = y >= bandSplit ? 1 : 0
@@ -1503,14 +1528,39 @@ export class Combat {
     return { x: (flow * mix + at(tide.prev) * (1 - mix)) * rise, y: tide.rip && channel ? -70 * mix * rise : 0 }
   }
 
+  private nextTide(tide: Tide, level: number) {
+    const d = -tide.dirs[0]
+    return level === 2 ? [] : level ? [d, -d] : [d]
+  }
+
+  // Which way to fire a round so the water, including a turn on the way, lands it at (x, y).
+  private aimThroughTide(from: Point, x: number, y: number, speed: number, level: number) {
+    const tide = this.tide
+    let aim = x
+    if (!tide) return Math.atan2(aim - from.x, y - from.y)
+    const turned: Tide | undefined = tide.rip ? undefined : { ...tide, dirs: tide.next ?? this.nextTide(tide, level), prev: tide.dirs, shifted: tide.flip }
+    if (turned) turned.rip = !turned.dirs.length
+    const step = 1 / 30
+    for (let pass = 0; pass < 6; pass++) {
+      const angle = Math.atan2(aim - from.x, y - from.y)
+      const at = { ...from }
+      for (let age = tide.age; at.y < y; age += step) {
+        const water = turned && age >= tide.flip ? turned : tide
+        at.x += (Math.sin(angle) * speed + this.drift(at.x, at.y, { ...water, age }).x) * step
+        at.y += Math.cos(angle) * speed * step
+      }
+      aim += clamp(x - at.x, -200, 200)
+    }
+    return Math.atan2(aim - from.x, y - from.y)
+  }
+
   private advanceTide(e: Enemy, dt: number, level: number) {
     if (e.age < 1.4) return
     const tide = this.tide ??= { dirs: [1], prev: [1], flip: 3.2, shifted: -1, rip: false, age: 0 }
     tide.age += dt
     if (tide.rip) return
     if (!tide.next && tide.age >= tide.flip - .8) {
-      const d = -tide.dirs[0]
-      tide.next = level === 2 ? [] : level ? [d, -d] : [d]
+      tide.next = this.nextTide(tide, level)
     }
     if (tide.next && tide.age >= tide.flip) {
       tide.prev = tide.dirs
@@ -1712,10 +1762,10 @@ export class Combat {
         e.nextSpecial = e.age + (overdrive ? 2 : 2.4)
         break
       case 'reef':
-        // In the rip, a beam fires down the channel the current is dragging the jet into.
+        // In the rip, a beam fires down the channel. It starts above the water, where the lift leaves a drifting jet.
         if (this.tide?.rip) {
-          this.rails.push({ boss: e, from: { x: 240, y: waterline }, target: { x: 240, y: 640 }, gun: 0,
-            halfWidth: channelWidth - 14, damage: 18, warning: .95, countdown: .95, tint })
+          this.rails.push({ boss: e, from: { x: 240, y: waterline - 60 }, target: { x: 240, y: 640 }, gun: 0,
+            halfWidth: (channelWidth - 14) * horizontal, damage: 18, warning: .95, countdown: .95, tint })
         }
         e.nextSpecial = e.age + (overdrive ? 2.8 : 3.2)
         break
@@ -1803,7 +1853,7 @@ export class Combat {
         return
       }
       case 'reef': {
-        // Riptide: slow curtains with one gap. The gap is cut where the current will carry the jet, not where it is.
+        // Riptide: slow curtains with one gap. The gap is led through the water so it arrives beside the jet: hold your ground and slip in.
         e.nextVolley = e.age + (overdrive ? .8 : enraged ? .9 : 1)
         if (e.volleys % 3 === 2) {
           for (const side of [-1, 1]) {
@@ -1813,14 +1863,13 @@ export class Combat {
           this.emit('blaster', e)
           return
         }
-        const travel = Math.max(.6, (this.player.y - y) / 150)
-        const flow = this.drift(this.player.x, this.player.y).x
-        const gapX = clamp(this.player.x - flow * travel * .55 + (e.volleys % 2 ? 46 : -46), 40, 440)
-        const gap = Math.atan2(gapX - e.x, this.player.y - y)
+        const speed = overdrive ? 162 : 150
+        const gapX = clamp(this.player.x + (e.volleys % 2 ? 46 : -46), 60, 420)
+        const gap = this.aimThroughTide({ x: e.x, y: y + 6 }, gapX, Math.max(this.player.y, y + 80), speed, e.level ?? 0)
         for (let i = 0; i < 15; i++) {
           const angle = (i - 7) * .1
           if (Math.abs(angle - gap) < .11) continue
-          this.hostileShot('pulse', e.x, y + 6, angle, overdrive ? 162 : 150)
+          this.hostileShot('pulse', e.x, y + 6, angle, speed)
         }
         return
       }
