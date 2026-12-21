@@ -308,7 +308,7 @@ function shopMonitor(receipt?: string, reply: Line = 'welcome') {
   screen.querySelector('small')!.textContent = shopHint(receipt)
   const say = radio(screen, startAudio)
   const advice: Line[] = run === 'campaign'
-    ? [tips[selected], pilot.equipped, 'terms', briefings[selected]]
+    ? [tips[selected], pilot.equipped, briefings[selected]]
     : [pilot.equipped, ...pilot.owned.filter(name => name !== pilot.equipped)]
   let turn = 0
   screen.querySelector<HTMLButtonElement>('.talk')!.onclick = () => say(advice[turn++ % advice.length])
