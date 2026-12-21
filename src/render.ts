@@ -1,12 +1,13 @@
 import { drawJetAirframe, drawJetShadow, sprite, spriteScale, type Sprite } from './art'
 import { sound } from './audio'
 import {
-  type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning, runPoint,
+  type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning, runHeading,
   horizontal, vertical, scrollSpeed, viewWidth as WIDTH, viewHeight as VIEW,
 } from './combat'
 import { JetAttitude, jetBodyPoint, jetWingPoint, type JetPose } from './jetMotion'
 import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
+import { phasePanel } from './hud'
 import {
   beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperDuration, nuclearBlast,
   nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate, citadel, mortarShell, contrail, runMark, ripCurrent, uplinks, bossShield, openCore, rewindOverlay,
@@ -665,7 +666,12 @@ export class FlightView {
     if (entering) this.arrival(entering, game.stage)
     ctx.globalAlpha = .38
     for (const e of enemies) {
-      if (e.kind !== 'turret') this.image(e.kind, e.x - 16, e.y + 43, '#010c22', game.stage?.terrain)
+      if (e.kind === 'turret') continue
+      ctx.save()
+      ctx.translate(e.x - 16, e.y + 43)
+      if (e.run && e.age >= e.run.at) ctx.rotate(runHeading(e.run, e.age))
+      this.image(e.kind, 0, 0, '#010c22', game.stage?.terrain)
+      ctx.restore()
     }
     ctx.globalAlpha = 1
     if (game.hp > 0) drawJetShadow(ctx, pose, player.x, player.y)
@@ -709,13 +715,9 @@ export class FlightView {
       }
       if (e.kind === 'boss' && e.run && e.age >= e.run.at) {
         // Kestrel banks nose-first along its run instead of sliding sideways.
-        const u = Math.min(.99, (e.age - e.run.at) / e.run.time)
-        const eased = (v: number) => v * v * (3 - 2 * v)
-        const a = runPoint(e.run, eased(u)), b = runPoint(e.run, eased(u + .01))
-        const turn = Math.atan2((b.y - a.y) * vertical, (b.x - a.x) * horizontal) - Math.PI / 2
         ctx.save()
         ctx.translate(e.x, e.y)
-        ctx.rotate(turn)
+        ctx.rotate(runHeading(e.run, e.age))
         this.image(e.kind, 0, 0, undefined, game.stage?.terrain)
         ctx.restore()
         continue
@@ -1089,10 +1091,10 @@ export class FlightView {
     }
     if (boss?.nextSpecial && game.stage) {
       const overdrive = boss.hp <= boss.maxHp / 4
+      const panel = phasePanel(game.stage, overdrive, game.lives)
       ctx.fillStyle = overdrive ? '#330816eb' : '#20091bdf'
-      ctx.fillRect(WIDTH / 2 - 112, 4, 224, 21)
-      const phaseLabel = (overdrive ? 'III · ' : 'II · ') + game.stage.special.toUpperCase() + (overdrive ? ' · OVERDRIVE' : '')
-      this.text(phaseLabel, WIDTH / 2, 19, overdrive ? gold : '#ffac90', 13)
+      ctx.fillRect(panel.x - panel.width / 2, 4, panel.width, 21)
+      this.text(panel.text, panel.x, 19, overdrive ? gold : '#ffac90', 13)
     }
     if (this.wreck) {
       const t = this.wreck.age

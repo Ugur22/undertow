@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Combat, gateRow, laneX, columnRow, columnSites, runAim, perchY, waterline, bandSplit, currentSpeed, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
+import { Combat, gateRow, laneX, columnRow, columnSites, runAim, runHeading, runPoint, perchY, waterline, bandSplit, currentSpeed, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
+import { autopilot } from './src/autopilot.ts'
+import { phasePanel } from './src/hud.ts'
+import { enterBoss, setPhase } from './src/playtest.ts'
 import { JetAttitude, jetBodyPoint, jetWingPoint } from './src/jetMotion.ts'
 import {
   buySupply, sellSupply, supplies, equipment, outfit, price, readPilot, sell, settle,
@@ -1210,77 +1213,54 @@ test('campaign trade-in uses discounted resale value, preserves Laser Surge part
 })
 
 function fly(game, reaction = 10, noise = 0, seed = 1, evade = true) {
-  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
-  let dx = 0, dy = 0, next = 0, bossCount = 0
+  const pilot = autopilot({ reaction, noise, seed, evade })
+  let bossCount = 0
   for (let frame = 0; frame < 300 * 120 && game.status === 'playing'; frame++) {
-    if (frame === next) {
-      next += noise ? Math.max(1, Math.round(reaction * (.7 + random() * .6))) : reaction
-      const p = game.player
-      const boss = game.enemies.find(e => e.kind === 'boss' && e.y > 0)
-      // While Nightfall is shielded, the way to hurt him is to fly through his nearest safe uplink.
-      const wire = boss?.armored && game.uplink?.links
-        .filter(l => !l.cut && !game.linkArmed(l))
-        .map(({ head, anchor }) => ({ x: head.x + (anchor.x - head.x) * (p.y - head.y) / (anchor.y - head.y) }))
-        .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0]
-      const target = wire || (boss ?? game.enemies.filter(e => e.y > -10 && e.y < p.y - 35).sort((a, b) => b.y - a.y)[0])
-      if (!evade) {
-        const delta = (target?.x ?? 240) - p.x + (random() * 2 - 1) * noise
-        dx = Math.abs(delta) > 17 ? Math.sign(delta) : 0
-        dy = 0
-      } else {
-        const err = (random() * 2 - 1) * noise
-        const pack = game.repairs[0] ?? game.pickups[0]
-        const look = (reaction + 8) / 120
-        let best = -Infinity
-        for (const [cx, cy] of [[0, 0], [1, 0], [-1, 0], [0, -1], [0, 1], [Math.SQRT1_2, -Math.SQRT1_2], [-Math.SQRT1_2, -Math.SQRT1_2], [Math.SQRT1_2, Math.SQRT1_2], [-Math.SQRT1_2, Math.SQRT1_2]]) {
-          const nx = Math.max(32, Math.min(448, p.x + cx * 330 * look / horizontal))
-          const ny = Math.max(160, Math.min(585, p.y + cy * 330 * look / vertical))
-          let score = -Math.abs(ny - 520) * .08
-          if (pack && (game.hp < 85 || pack.kind === 'life')) score -= Math.hypot(nx - pack.x, ny - pack.y) * .45
-          else if (target) score -= Math.abs(nx - (target.x + err)) * .24
-          else score -= Math.abs(nx - 240) * .1
-          for (const s of game.shots) {
-            if (s.kind !== 'orb') continue
-            for (const h of [.06, .15, .26]) {
-              const px = Math.max(32, Math.min(448, p.x + cx * 330 * h / horizontal))
-              const py = Math.max(160, Math.min(585, p.y + cy * 330 * h / vertical))
-              const d = Math.hypot(px - (s.x + s.vx * h), py - (s.y + s.vy * h))
-              if (d < 46) score -= (46 - d) * (s.guidance ? 22 : 15)
-            }
-          }
-          for (const r of game.rails) {
-            if (r.countdown > .75) continue
-            const { x, y, ux, uy } = railPath(r)
-            const rdx = nx * horizontal - x, rdy = ny * vertical - y
-            const across = Math.abs(rdx * uy - rdy * ux)
-            if (rdx * ux + rdy * uy > -20 && across < railHalfWidth + 28) {
-              score -= (railHalfWidth + 28 - across) * (r.countdown < .35 ? 48 : 22)
-            }
-          }
-          for (const e of game.enemies) {
-            if (e.kind === 'lancer' && (e.windup > 0 || e.age >= e.nextVolley) && ny > e.y) {
-              const ld = Math.abs(Math.abs(nx - e.x) - lanceOffset)
-              if (ld < 24) score -= (24 - ld) * 30
-            }
-            const cd = Math.hypot(nx - e.x, ny - e.y)
-            if (cd < 64) score -= (64 - cd) * 20
-          }
-          if (score > best) {
-            best = score
-            dx = cx
-            dy = cy
-          }
-        }
-      }
-    }
-    const boss = game.enemies.find(e => e.kind === 'boss')
-    if (evade && boss && boss.hp <= boss.maxHp * .5 && game.surgeReady) game.activateSurge()
-    const horizon = evade && Boolean(boss && boss.hp <= boss.maxHp * .32 && game.horizonReady)
-    game.step(1 / 120, { dx, dy, fire: true, bomb: game.hp < 42 && !game.invincible && !game.bomb, horizon })
+    game.step(1 / 120, pilot(game))
     if (game.events.some(e => e.kind === 'boss')) bossCount++
   }
   return bossCount
 }
+
+test('the playtest shortcut reaches every boss with the arena clear and the pilot untouched', () => {
+  for (const stage of stages) {
+    const game = new Combat('slug', stage)
+    enterBoss(game)
+    assert.deepEqual(game.enemies.map(e => e.kind), ['boss'], stage.boss)
+    assert.equal(game.enemies[0].hp, stage.hp)
+    assert.equal(game.hp, 100)
+    assert.equal(game.shots.length, 0)
+    for (const phase of [2, 3]) {
+      setPhase(game, phase)
+      for (let i = 0; i < 12; i++) tick(game)
+      assert.equal(game.enemies.find(e => e.kind === 'boss').level, phase - 1, stage.boss)
+    }
+  }
+})
+
+test('every phase label fits its panel and clears the score, spare lives and hull readouts', () => {
+  for (const stage of stages) for (const overdrive of [false, true]) for (const lives of [0, 1]) {
+    const { text, x, width } = phasePanel(stage, overdrive, lives)
+    assert.ok(text.length * 13 * .6 + 12 <= width, text)
+    assert.ok(x - width / 2 >= (lives ? 184 : 130), text)
+    assert.ok(x + width / 2 <= 502, text)
+  }
+})
+
+test('Kestrel and his shadow share one heading that follows the flight path of every run', () => {
+  const from = { x: 110, y: perchY }, to = { x: 370, y: perchY }, via = { x: 240, y: 480 }
+  for (const kind of ['stoop', 'weave', 'lasso']) {
+    const run = { kind, at: 1, time: 2, from, to, via }
+    for (const age of [1.5, 1.9, 2.4, 2.7]) {
+      const ease = u => u * u * (3 - 2 * u)
+      const u = (age - 1) / 2, a = runPoint(run, ease(u - .001)), b = runPoint(run, ease(u + .001))
+      const turn = runHeading(run, age), dx = (b.x - a.x) * horizontal, dy = (b.y - a.y) * vertical
+      // At heading 0 the nose points down the screen.
+      const along = (-Math.sin(turn) * dx + Math.cos(turn) * dy) / Math.hypot(dx, dy)
+      assert.ok(along > .98, `${kind} at ${age}: ${along}`)
+    }
+  }
+})
 
 test('every enemy class — including all six enemies in Mission 1 — uses its own distinct weapon', () => {
   const spawn = (kind, stage = stages[0]) => {

@@ -22,7 +22,10 @@ let run: Run = 'campaign'
 let pilot = pilots.campaign
 let selected = 0
 let storageAvailable = true
+let playtest: import('./playtest').Playtest | undefined
 function save() {
+  // A playtest flies a throwaway pilot and must never overwrite the real one.
+  if (playtest) return
   try { localStorage.setItem(storageKeys[run], JSON.stringify(pilot)) }
   catch { storageAvailable = false }
 }
@@ -854,11 +857,11 @@ el('fullscreen').onclick = () => {
   if (document.fullscreenElement) void document.exitFullscreen()
   else void document.documentElement.requestFullscreen()
 }
-window.addEventListener('blur', pause)
+window.addEventListener('blur', () => { if (!playtest) pause() })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopRadio()
-    pause()
+    if (!playtest) pause()
   }
   syncMusic()
 })
@@ -953,6 +956,8 @@ function focusStep(step: number) {
 }
 const down = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
 function controls() {
+  const scripted = playtest?.input
+  if (scripted) return scripted
   let dx = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft')
   let dy = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp')
   if (pointer) {
@@ -1020,6 +1025,48 @@ const pixelRatio = Math.min(3, Math.max(2, Math.ceil(
 )))
 const renderWidth = screenWidth * pixelRatio, renderHeight = screenHeight * pixelRatio
 
+function advanceFrame(dt: number) {
+  if (game.status !== 'playing') {
+    finish += dt
+    view.draw(game, dt)
+    if (finish >= view.resultDelay) result()
+    return
+  }
+  remaining += dt
+  const tick = 1 / 120
+  while (remaining >= tick && game.status === 'playing') {
+    const input = controls()
+    game.step(tick, input)
+    playtest?.record()
+    if (bombPresses) bombPresses--
+    horizonPressed = false
+    if (game.bombs !== pilot.bombs || game.repair !== pilot.repair) {
+      pilot.repair = game.repair
+      pilot.bombs = game.bombs
+      save()
+      showSupplies()
+    }
+    remaining -= tick
+    for (const event of game.events) {
+      if (event.kind === 'horizon' || event.kind === 'collapse') showSupplies()
+      if (event.kind === 'boss') setMusic('boss')
+      const line = !game.stage ? undefined
+        : event.kind === 'boss' ? comms[selected].arrival
+        : event.kind === 'enrage' && event.value === 1 ? comms[selected].enrage
+        : undefined
+      if (line) chatter.push({ line, at: game.time })
+      if (event.kind === 'explode' && event.target === 'boss') setMusic('off')
+      view.event(event)
+    }
+  }
+  // Lines wait their turn on the game clock, so pause holds them and none talks over another.
+  if (chatter[0] && game.time >= chatter[0].at && !radioBusy()) transmit(chatter.shift()!.line)
+  if (surgeButton.dataset.state === 'active') showSurge()
+  if (game.loadout === 'eclipse' || game.loadout === 'swarm') showWeaponState()
+  if (!game.hp) view.burst(game.player.x, game.player.y, 74, .75)
+  view.draw(game, dt)
+}
+
 class Mission extends Phaser.Scene {
   create() {
     const texture = this.textures.createCanvas('flight', renderWidth, renderHeight)!
@@ -1029,46 +1076,8 @@ class Mission extends Phaser.Scene {
 
   update(_now: number, delta: number) {
     pollPad()
-    if (mode !== 'flight') return
-    const dt = Math.min(delta / 1000, .1)
-    if (game.status !== 'playing') {
-      finish += dt
-      view.draw(game, dt)
-      if (finish >= view.resultDelay) result()
-      return
-    }
-    remaining += dt
-    const tick = 1 / 120
-    while (remaining >= tick && game.status === 'playing') {
-      const input = controls()
-      game.step(tick, input)
-      if (bombPresses) bombPresses--
-      horizonPressed = false
-      if (game.bombs !== pilot.bombs || game.repair !== pilot.repair) {
-        pilot.repair = game.repair
-        pilot.bombs = game.bombs
-        save()
-        showSupplies()
-      }
-      remaining -= tick
-      for (const event of game.events) {
-        if (event.kind === 'horizon' || event.kind === 'collapse') showSupplies()
-        if (event.kind === 'boss') setMusic('boss')
-        const line = !game.stage ? undefined
-          : event.kind === 'boss' ? comms[selected].arrival
-          : event.kind === 'enrage' && event.value === 1 ? comms[selected].enrage
-          : undefined
-        if (line) chatter.push({ line, at: game.time })
-        if (event.kind === 'explode' && event.target === 'boss') setMusic('off')
-        view.event(event)
-      }
-    }
-    // Lines wait their turn on the game clock, so pause holds them and none talks over another.
-    if (chatter[0] && game.time >= chatter[0].at && !radioBusy()) transmit(chatter.shift()!.line)
-    if (surgeButton.dataset.state === 'active') showSurge()
-    if (game.loadout === 'eclipse' || game.loadout === 'swarm') showWeaponState()
-    if (!game.hp) view.burst(game.player.x, game.player.y, 74, .75)
-    view.draw(game, dt)
+    if (mode !== 'flight' || playtest?.frozen) return
+    advanceFrame(Math.min(delta / 1000, .1))
   }
 }
 
@@ -1082,6 +1091,41 @@ if (previewStage) {
     scene: Mission, pixelArt: false, banner: false,
     input: { mouse: false, touch: false, keyboard: false },
     audio: { noAudio: true },
+  })
+}
+
+// ?playtest exposes window.playtest; ?playtest=antalya also starts at that boss on autopilot.
+const playtestPlace = import.meta.env.DEV ? new URLSearchParams(location.search).get('playtest') : null
+if (playtestPlace !== null) {
+  void import('./playtest').then(({ createPlaytest }) => {
+    playtest = createPlaytest({
+      game: () => game,
+      start(place, gear) {
+        run = 'campaign'
+        pilot = readPilot('campaign')
+        pilot.cleared = stages.length
+        selected = Math.max(0, stages.findIndex(stage => stage.place.toLowerCase() === place.toLowerCase()))
+        // The guns the balance test brings to each mission.
+        const guns = (['slug', 'salvo', 'drones', 'laser', 'tracker', 'swarm'] as const).slice(0, selected + 1)
+        pilot.equipped = slots.find(name => name === gear.loadout) ?? guns[selected]
+        pilot.owned = slots.filter(name => name === pilot.equipped || (guns as readonly string[]).includes(name))
+        pilot.bombs = gear.bombs ?? 0
+        act('launch')
+        chatter = []
+      },
+      frame(dt) { if (mode === 'flight') advanceFrame(dt) },
+      refresh() { view.draw(game, 0) },
+    })
+    Object.assign(window, { playtest })
+    if (playtestPlace) {
+      const begin = () => {
+        if (!context) return void setTimeout(begin, 50)
+        playtest!.boss(playtestPlace)
+        playtest!.fly()
+        playtest!.resume()
+      }
+      begin()
+    }
   })
 }
 

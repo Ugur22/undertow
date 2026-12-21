@@ -4,7 +4,7 @@ type Point = { x: number; y: number }
 export type Loadout = 'slug' | 'salvo' | 'laser' | 'spread' | 'drones' | 'tracker' | 'eclipse' | 'swarm'
 export type HostileWeapon = 'orb' | 'bullet' | 'sabot' | 'energy' | 'dumbfire' | 'missile' | 'plasma' | 'pulse'
 export type RailTint = 'crimson' | 'cyan' | 'amber' | 'violet' | 'jade'
-type Input = { dx: number; dy: number; fire: boolean; bomb: boolean; horizon?: boolean }
+export type Input = { dx: number; dy: number; fire: boolean; bomb: boolean; horizon?: boolean }
 type Projectile = Point & { vx: number; vy: number }
 type SwarmShot = Projectile & { kind: 'swarm'; target: Enemy; age: number; fan: number }
 type Round = Projectile & {
@@ -65,6 +65,13 @@ export function runPoint({ kind, from, to, via }: Run, u: number): Point {
   }
   const k = (u - .85) / .15
   return { x: top.x + (to.x - top.x) * k, y: top.y + (to.y - top.y) * k }
+}
+// Which way Kestrel's nose points mid-run, in screen space: 0 is level flight, facing down the screen.
+export function runHeading(run: Run, age: number) {
+  const eased = (v: number) => v * v * (3 - 2 * v)
+  const u = Math.max(0, Math.min(.99, (age - run.at) / run.time))
+  const a = runPoint(run, eased(u)), b = runPoint(run, eased(u + .01))
+  return Math.atan2((b.y - a.y) * vertical, (b.x - a.x) * horizontal) - Math.PI / 2
 }
 // Riptide's Rip Current: the water below the waterline carries the jet and every hostile round sideways.
 export const waterline = 260
