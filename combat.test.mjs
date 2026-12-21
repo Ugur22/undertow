@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Combat, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
+import { Combat, gateRow, laneX, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
 import { JetAttitude, jetBodyPoint, jetWingPoint } from './src/jetMotion.ts'
 import {
   buySupply, sellSupply, supplies, equipment, outfit, price, readPilot, sell, settle,
@@ -130,7 +130,7 @@ test('Swarm paints five distinct targets ahead and launches from both wings ever
 })
 
 test('Swarm stacks five locks on a moving boss and curves in from the far edge', () => {
-  const game = new Combat('swarm', stages[0])
+  const game = new Combat('swarm')
   game.player.x = 26
   game.player.y = 598
   const boss = opponent('boss')
@@ -971,6 +971,8 @@ test('each boss activates a distinct second phase at half hull and an overdrive 
   const phaseThree = [[2, 0], [0, 3], [2, 2], [3, 1], [4, 2], [5, 1]]
   for (const [index, stage] of stages.entries()) {
     if (index > 0) assert.ok(stage.hp > stages[index - 1].hp)
+    // Redesigned bosses have their own phase tests below.
+    if (['strait'].includes(stage.terrain)) continue
     const game = new Combat('slug', stage)
     const boss = opponent('boss')
     game.enemies.push(boss)
@@ -1002,8 +1004,10 @@ test('each boss activates a distinct second phase at half hull and an overdrive 
 
 test('a moving boss aims through the original target without chasing a dodge', () => {
   for (const dodge of [true, false]) {
-    const game = new Combat('slug', stages[0])
-    game.enemies.push({ ...opponent('boss'), hp: 50 })
+    const game = new Combat('slug')
+    const boss = opponent('boss')
+    game.enemies.push(boss)
+    game.rails.push({ boss, target: { ...game.player }, gun: 0, warning: 1.05, countdown: 1.05 })
     tick(game)
     if (dodge) game.player.x += 50
     for (let i = 0; i < 115; i++) tick(game)
@@ -1034,10 +1038,12 @@ test('all three Nightfall beams stay on their gun ports while the boss moves', (
 
 test('a diagonal rail hits along its visible path only after the tip arrives', () => {
   for (const position of ['behind', 'midpoint', 'target', 'below target x']) {
-    const game = new Combat('slug', stages[0])
-    const boss = { ...opponent('boss'), hp: 50 }
+    const game = new Combat('slug')
+    const boss = opponent('boss')
     game.enemies.push(boss)
+    game.advanceBoss = () => {}
     game.player.x = 100
+    game.rails.push({ boss, target: { ...game.player }, gun: 0, warning: 1.05, countdown: 1.05 })
     for (let i = 0; i < 126; i++) tick(game)
     const muzzleY = boss.y + 54 / vertical
     if (position === 'behind') Object.assign(game.player, { x: boss.x, y: muzzleY - 8 })
@@ -1087,7 +1093,7 @@ test('a perfect Istanbul clear funds rockets without skipping the next shop tier
   assert.equal(game.status, 'won')
   assert.equal(game.credits, total)
   const payout = total + stages[0].bonus
-  assert.equal(payout, 435)
+  assert.equal(payout, 439)
   assert.ok(payout < supplies.horizon.campaign)
   const pilot = readPilot('campaign')
   settle(pilot, total, 'won', stages[0])
@@ -1641,4 +1647,72 @@ test('a boss that dives below the screen stays in the fight with its rails armed
   for (let i = 0; i < 30; i++) idle(game)
   assert.ok(game.enemies.includes(boss))
   assert.equal(game.rails.length, 1)
+})
+
+const gatekeeper = (hp = 410) => {
+  const game = new Combat('slug', stages[0])
+  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 410, nextVolley: Infinity }
+  game.enemies.push(boss)
+  return { game, boss }
+}
+
+test('Gatekeeper closes five shutters, parks over the open lane and keeps the jet below the row', () => {
+  const { game, boss } = gatekeeper()
+  for (let i = 0; i < 120 * 4; i++) game.step(1 / 120, { dx: 0, dy: -1, fire: false, bomb: false })
+  assert.deepEqual(game.tollGate.open, [2])
+  assert.equal(game.barriers.length, 5)
+  assert.ok(game.barriers.every(b => b.style === 'shutter' && b.y === gateRow))
+  assert.ok(Math.abs(boss.x - laneX(2)) < 1)
+  assert.ok(game.player.y >= gateRow + 44)
+})
+
+test('Gatekeeper only takes damage through the open lane', () => {
+  for (const lane of [2, 4]) {
+    const { game, boss } = gatekeeper()
+    for (let i = 0; i < 120 * 4; i++) tick(game)
+    game.player.x = laneX(lane)
+    for (let i = 0; i < 120; i++) fire(game)
+    assert.equal(boss.hp < 410, lane === 2, 'lane ' + lane)
+  }
+})
+
+test('Gatekeeper lamps warn before the gate moves, and he arrives as it opens', () => {
+  const { game, boss } = gatekeeper()
+  let warned
+  for (let i = 0; i < 120 * 8.2 && !warned; i++) {
+    tick(game)
+    if (game.tollGate?.next) warned = { at: boss.age, lane: game.tollGate.next[0] }
+  }
+  assert.ok(warned)
+  assert.deepEqual(game.tollGate.open, [2])
+  assert.notEqual(Math.abs(warned.lane - 2), 1)
+  while (game.tollGate.next) tick(game)
+  assert.deepEqual(game.tollGate.open, [warned.lane])
+  assert.ok(boss.age - warned.at >= 1.29)
+  assert.ok(Math.abs(boss.x - laneX(warned.lane)) < 12)
+})
+
+test('in phase two the shutters fire down the lane the jet hides in, never an open lane', () => {
+  for (const lane of [0, 2]) {
+    const { game, boss } = gatekeeper()
+    for (let i = 0; i < 120 * 4; i++) tick(game)
+    boss.hp = 200
+    game.player.x = laneX(lane)
+    game.rails.length = 0
+    tick(game)
+    const beams = game.rails.filter(r => r.from)
+    assert.equal(beams.length, lane === 2 ? 0 : 1)
+    if (beams.length) assert.equal(beams[0].target.x, laneX(lane))
+  }
+})
+
+test('in overdrive two lanes open and a toll boat plugs the one Gatekeeper covers', () => {
+  const { game, boss } = gatekeeper()
+  for (let i = 0; i < 120 * 4; i++) tick(game)
+  boss.hp = 90
+  for (let i = 0; i < 120 * 6; i++) tick(game)
+  assert.equal(game.tollGate.open.length, 2)
+  const tug = game.enemies.find(e => e.kind === 'tug')
+  assert.ok(tug)
+  assert.ok(game.tollGate.open.some(lane => Math.abs(laneX(lane) - tug.x) < 30))
 })

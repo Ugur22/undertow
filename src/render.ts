@@ -9,7 +9,7 @@ import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
 import {
   beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperDuration, nuclearBlast,
-  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff,
+  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate,
 } from './effects'
 
 export const rail = 16
@@ -654,6 +654,7 @@ export class FlightView {
     this.drawDetonations(dt)
     if (this.wreck) this.breakup(dt, game.stage)
     if (game.well) gravityWell(ctx, game.well, reducedMotion.matches)
+    if (game.tollGate) tollGate(ctx, game.tollGate, time, reducedMotion.matches)
     for (const item of game.pickups) {
       const { x, y } = project(item)
       if (item.kind === 'life') {

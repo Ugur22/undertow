@@ -2,7 +2,7 @@ import type { Stage } from './campaign'
 import type { Loadout } from './combat'
 import type { JetPose } from './jetMotion'
 export type Sprite =
-  | 'jet' | 'scout' | 'wing' | 'heavy' | 'heli' | 'interceptor' | 'skimmer' | 'hunter' | 'lancer' | 'turret' | 'boss'
+  | 'jet' | 'scout' | 'wing' | 'heavy' | 'heli' | 'interceptor' | 'skimmer' | 'hunter' | 'lancer' | 'turret' | 'tug' | 'boss'
   | 'slug' | 'spread' | 'salvo' | 'swarm' | 'orb' | 'drone' | 'droneBolt'
   | 'bullet' | 'sabot' | 'energy' | 'dumbfire' | 'seeker' | 'plasma' | 'pulse'
   | 'repair' | 'bomb' | 'warhead' | 'life'
@@ -680,6 +680,23 @@ function turret({ box: b, line: l, poly: p }: Pen) {
   b(fire, 14, 36, 4, 1)
 }
 
+// Toll boat: a squat armored barge with an amber toll lamp, built to sit in a gate.
+function tug({ box: b, line: l, poly: p }: Pen) {
+  p(ink, 18, 2, 8, 3, 1, 10, 1, 22, 6, 27, 18, 27)
+  p(steel, 18, 4, 9, 5, 3, 11, 3, 21, 7, 25, 18, 25)
+  p(navy, 18, 8, 10, 8, 6, 12, 6, 20, 9, 23, 18, 23)
+  l(silver, 3, 11, 9, 5)
+  for (const y of [12, 17]) b(ink, 2, y, 4, 3)
+  for (const y of [12, 17]) b(gold, 2, y, 3, 2)
+  b(ink, 12, 10, 7, 9)
+  b(slate, 13, 11, 6, 7)
+  b(ink, 14, 0, 5, 5)
+  b(orange, 15, 0, 4, 4)
+  b(lemon, 17, 1, 2, 2)
+  b(rust, 9, 24, 10, 3)
+  b(fire, 12, 26, 7, 1)
+}
+
 function bossGatekeeper({ box: b, line: l, poly: p }: Pen) {
   const hull = 0x47617a, dark = 0x15233c, crimson = 0xd31535, claret = 0x800e2b
   // Forward-swept inverted-gull naval wings
@@ -1086,6 +1103,7 @@ export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElem
     case 'heli': return paint(name, 54, 66, heli)
     case 'lancer': return paint(name, 72, 58, lancer)
     case 'turret': return paint(name, 40, 40, turret)
+    case 'tug': return paint(name, 36, 28, tug)
     case 'boss': return paint(name + (terrain ?? ''), 190, 118, pen => boss(pen, terrain))
     case 'drone': return paint(name, 22, 24, ({ poly: p, box: b, line: l }) => {
       p(ink, 1, 16, 5, 6, 9, 8, 10, 20, 2, 22)

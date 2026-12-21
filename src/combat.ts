@@ -20,6 +20,12 @@ export type Well = Point & { age: number }
 type Beam = { offset: number; to?: Point; stop?: number; life: number }
 // Barriers are axis-aligned boxes (half extents) that stop rounds from both sides; lobbed shells pass over them.
 export type Barrier = Point & { w: number; h: number; style: 'shutter' | 'column' }
+// Gatekeeper's Toll Gate: six steel shutters span the strait, and only the open lanes let rounds through.
+export const gateRow = 300
+export const gateLanes = 6
+export const laneWidth = 480 / gateLanes
+export const laneX = (lane: number) => (lane + .5) * laneWidth
+export type TollGate = { open: number[]; next?: number[]; shift: number; warn: number; shifts: number; age: number }
 export type Rail = {
   boss: Enemy
   target: Point
@@ -51,6 +57,7 @@ const fleet = {
   interceptor: { w: 17, h: 20, hp: 10, reward: 30, delay: 1.05 },
   skimmer: { w: 22, h: 16, hp: 13, reward: 40, delay: 1.2 },
   hunter: { w: 24, h: 25, hp: 21, reward: 50, delay: 1.6 },
+  tug:    { w: 19, h: 14, hp: 16, reward: 40, delay: Infinity },
   boss:   { w: 95, h: 59, hp: 1150, reward: 500, delay: 2.2 },
 }
 const terrainTier: Record<Stage['terrain'], number> = { strait: 0, valley: 1, reef: 2, hills: 3, city: 4, lake: 5 }
@@ -555,6 +562,7 @@ export class Combat {
   shots: Shot[] = []
   rails: Rail[] = []
   barriers: Barrier[] = []
+  tollGate?: TollGate
   private playerVx = 0
   beams: Beam[] = []
   eclipse = { charge: 0, captured: 0, cooldown: 0, rechargeTime: eclipseCooldown }
@@ -626,7 +634,7 @@ export class Combat {
     const previousX = p.x
     const previousY = p.y
     p.x = clamp(p.x + input.dx * flightSpeed * dt / horizontal, 26, 454)
-    p.y = clamp(p.y + input.dy * flightSpeed * dt / vertical, 42, 598)
+    p.y = clamp(p.y + input.dy * flightSpeed * dt / vertical, this.tollGate ? gateRow + 44 : 42, 598)
     if (dt > 0) {
       this.playerVx += ((p.x - previousX) / dt - this.playerVx) * (1 - Math.exp(-dt * 8))
       this.playerVelocity.x = clamp((p.x - previousX) * horizontal / (dt * flightSpeed), -1, 1)
@@ -736,6 +744,8 @@ export class Combat {
       this.repairs.length = 0
       this.pickups.length = 0
       this.rails.length = 0
+      this.barriers.length = 0
+      this.tollGate = undefined
       this.resetSwarm()
       this.well = undefined
       this.bomb = undefined
@@ -1105,6 +1115,14 @@ export class Combat {
       case 'boss':
         this.advanceBoss(e, dt)
         break
+      case 'tug': {
+        // Toll boats plug the lane Gatekeeper sits over, soaking up the shots meant for him.
+        const gate = this.tollGate
+        const goal = gate ? laneX(gate.open[gate.shifts % gate.open.length]) : e.origin
+        e.x += clamp(goal - e.x, -120 * dt, 120 * dt)
+        e.y = Math.min(gateRow + 22, e.y + dt * 140)
+        return
+      }
     }
     if (e.burstLeft && t >= (e.nextBurst ?? 0)) {
       this.fireEnemyBurst(e)
@@ -1249,11 +1267,15 @@ export class Combat {
     const paced = e.phase = sweep > 0 ? (e.phase ?? 0) + dt * pace : 0
     const terrain = this.stage?.terrain
     if (terrain === 'strait') {
-      // Gatekeeper: disciplined naval patrol that brakes into steady broadside stations.
-      const u = paced * .72
-      const station = Math.sin(u) + .24 * Math.sin(3 * u)
-      e.x = 240 + (116 + fury * 10) * clamp(station, -1.08, 1.08)
-      e.y = -59 + entry * (164 + lunge) + Math.sin(t * 1.5) * 7
+      // Gatekeeper parks over the open gate and moves with the warning lamps, so he arrives as it opens.
+      const gate = this.advanceTollGate(e, dt, level)
+      if (gate) {
+        const lanes = gate.next ?? gate.open
+        const goal = laneX(lanes[gate.shifts % lanes.length])
+        const step = (235 + rage * 40) * dt
+        e.x += clamp(goal - e.x, -step, step)
+      }
+      e.y = -59 + entry * (150 + lunge) + Math.sin(t * 1.5) * 6
     } else if (terrain === 'valley') {
       // Kestrel: swooping raptor figure-8 canyon dives.
       const u = paced * .82
@@ -1298,6 +1320,31 @@ export class Combat {
       if (enraged && t >= (e.nextSpecial ?? 0)) this.bossSpecial(e, this.stage)
       if (this.wave >= this.waves.length) this.bossEscort(e)
     }
+  }
+
+  private advanceTollGate(e: Enemy, dt: number, level: number) {
+    if (e.age < 1.4) return
+    const gate = this.tollGate ??= { open: [2], shift: e.age + 6.5, warn: 1.3, shifts: 0, age: 0 }
+    gate.age += dt
+    if (!gate.next && e.age >= gate.shift - gate.warn) {
+      // Never reopen a lane next to the old one, so every move is a real relocation.
+      const from = gate.open[gate.shifts % gate.open.length]
+      const lane = (from + [3, 2, 4][gate.shifts % 3]) % gateLanes
+      gate.next = level >= 2 ? [lane, (lane + 3) % gateLanes] : [lane]
+    }
+    if (gate.next && e.age >= gate.shift) {
+      gate.open = gate.next
+      gate.next = undefined
+      gate.shifts++
+      gate.shift = e.age + [6.5, 3.2, 3.6][level]
+      gate.warn = level ? 1.05 : 1.3
+    }
+    if (this.barriers.length !== gateLanes - gate.open.length || this.barriers.some(b => gate.open.includes(Math.floor(b.x / laneWidth)))) {
+      this.barriers = Array.from({ length: gateLanes }, (_, lane) => lane)
+        .filter(lane => !gate.open.includes(lane))
+        .map(lane => ({ x: laneX(lane), y: gateRow, w: laneWidth / 2, h: 12, style: 'shutter' as const }))
+    }
+    return gate
   }
 
   private bossEscort(boss: Enemy) {
@@ -1376,17 +1423,22 @@ export class Combat {
       this.rails.push({ boss: e, target, gun, warning, countdown: warning + delay, tint })
     }
     switch (terrain) {
-      case 'strait':
-        if (overdrive) {
-          const flank = x < 240 ? 1 : -1
-          rail(0, .92)
-          rail(flank * 68, .92, .44, flank * 59)
-          e.nextSpecial = e.age + 2.2
-        } else {
-          rail(0, 1.05)
-          e.nextSpecial = e.age + 2.65
+      case 'strait': {
+        // Closed shutters fire down the lane you hide in, never down an open one.
+        const gate = this.tollGate
+        const lane = Math.floor(clamp(this.player.x, 0, 479) / laneWidth)
+        if (gate && !gate.open.includes(lane) && !gate.next?.includes(lane)) {
+          this.rails.push({ boss: e, from: { x: laneX(lane), y: gateRow + 12 }, target: { x: laneX(lane), y: 640 },
+            gun: 0, halfWidth: 30, damage: 18, warning: .95, countdown: .95, tint })
         }
+        if (overdrive && !this.enemies.some(t => t.kind === 'tug')) {
+          const x = laneX(gate?.open[(gate.shifts + 1) % gate.open.length] ?? 2)
+          const { hp } = fleet.tug
+          this.enemies.push({ kind: 'tug', x, y: -20, hp, maxHp: hp, origin: x, age: 0, flash: 0, windup: 0, nextVolley: Infinity, volleys: 0 })
+        }
+        e.nextSpecial = e.age + (overdrive ? 2.1 : 2.6)
         break
+      }
       case 'valley':
         pair()
         if (overdrive) {
@@ -1470,28 +1522,19 @@ export class Combat {
     const canLaser = !enraged && !this.well && !this.rails.length
     switch (this.stage?.terrain) {
       case 'strait': {
-        // Gatekeeper: Twin wing HVAP Sabot cannons, heavy Red Plasma core, and Spinal Deathray laser.
-        e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .84)
-        if (canLaser && phase === 5) {
-          this.rails.push({
-            boss: e,
-            target: { x: this.player.x, y: this.player.y },
-            gun: 0,
-            warning: 1.05,
-            countdown: 1.05,
-            tint: 'crimson',
-          })
+        // Gatekeeper fires through his own gate: the shutters swallow whatever misses the open lane.
+        e.nextVolley = e.age + (overdrive ? .62 : enraged ? .72 : .86)
+        const gate = this.tollGate
+        const settled = gate && !gate.next && gate.open.some(lane => Math.abs(laneX(lane) - e.x) < 4)
+        // The red nose still means move: the spinal rail fires straight down the open lane.
+        if (settled && phase === 5 && !this.well && !this.rails.length) {
+          this.rails.push({ boss: e, target: { x: e.x, y: 640 }, gun: 0, warning: 1.05, countdown: 1.05, tint: 'crimson' })
         }
         if (phase % 3 === 2) {
-          this.fan(e.x, y + 10, aim, overdrive ? 5 : 3, .24, overdrive ? 212 : 194, 'plasma')
+          this.fan(e.x, y + 10, aim, overdrive ? 5 : 3, .2, overdrive ? 212 : 194, 'plasma')
           this.emit('plasma', e)
         } else {
-          this.fan(e.x, y + 8, aim, overdrive ? 5 : 3, .21, overdrive ? 242 : 224, 'sabot')
-          const lead = clamp(this.player.x + this.playerVx * .36, 26, 454)
-          for (const side of [-1, 1]) {
-            const gun = e.x + side * 60
-            this.hostileShot('sabot', gun, y, Math.atan2(lead - gun, this.player.y - y), 258)
-          }
+          this.fan(e.x, y + 8, clamp(aim, -.3, .3), overdrive ? 4 : 3, .12, overdrive ? 242 : 224, 'sabot')
         }
         return
       }

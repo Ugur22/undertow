@@ -1,6 +1,7 @@
 import {
   horizonCore, horizonScale, type Well, eclipseDuration, eclipseRadius, horizonDuration, horizontal,
   railCharge, railDuration, railHalfWidth, railPath, vertical, type Combat, type RailTint,
+  gateLanes, gateRow, laneWidth, type TollGate,
 } from './combat'
 
 const fireFrames: HTMLCanvasElement[] = []
@@ -538,4 +539,32 @@ export function nuclearBlast(ctx: CanvasRenderingContext2D, age: number, scale: 
 export function nukeFlash(age: number, scale: number) {
   if (age < 0) return 0
   return Math.min(.92, scale * .82) * (age < .04 ? 1 : Math.exp(-(age - .04) * 7))
+}
+
+// Gatekeeper's shutters: steel panels across the strait, with a lamp over every lane.
+export function tollGate(ctx: CanvasRenderingContext2D, gate: TollGate, time: number, reduced: boolean) {
+  const rise = reduced ? 1 : Math.min(1, gate.age / .6)
+  const w = laneWidth * horizontal, y = gateRow * vertical, h = 24 * vertical * rise
+  for (let lane = 0; lane < gateLanes; lane++) {
+    const x = lane * w
+    const open = gate.open.includes(lane)
+    const pending = gate.next?.includes(lane)
+    if (!open) {
+      ctx.fillStyle = '#0b1424'
+      ctx.fillRect(x + 1, y - h / 2 - 1, w - 2, h + 2)
+      ctx.fillStyle = '#4a6078'
+      ctx.fillRect(x + 3, y - h / 2, w - 6, h)
+      ctx.fillStyle = '#2b3b52'
+      for (let i = 1; i < 4; i++) ctx.fillRect(x + 3, y - h / 2 + i * h / 4, w - 6, 1.5)
+      ctx.fillStyle = '#8fa9c0'
+      ctx.fillRect(x + 3, y - h / 2, w - 6, 1.5)
+    }
+    const blink = reduced || Math.floor(time * 6) % 2 === 0
+    const lamp = pending ? (blink ? '#ffb02e' : '#5a3a10') : open ? '#3dff9a' : '#7a1626'
+    glow(ctx, lamp, x + w / 2, y - h / 2 - 6, pending || open ? 26 : 12)
+    ctx.fillStyle = lamp
+    ctx.fillRect(x + w / 2 - 3, y - h / 2 - 9, 6, 5)
+  }
+  ctx.fillStyle = '#16202f'
+  for (let lane = 0; lane <= gateLanes; lane++) ctx.fillRect(lane * w - 3, y - h / 2 - 4, 6, h + 8)
 }
