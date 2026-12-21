@@ -924,7 +924,7 @@ export class FlightView {
     for (const shot of game.shots) {
       if (shot.kind !== 'orb') continue
       if (shot.fuse !== undefined) {
-        mortarShell(ctx, shot, time)
+        mortarShell(ctx, shot, time, reducedMotion.matches)
         continue
       }
       const { x, y } = project(shot)

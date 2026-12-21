@@ -608,19 +608,19 @@ export function citadel(ctx: CanvasRenderingContext2D, columns: Barrier[], rubbl
 }
 
 // A mortar shell climbs and falls along its arc; the ring on the ground marks where it will burst.
-export function mortarShell(ctx: CanvasRenderingContext2D, shot: Shot & { fuse?: number; flight?: number; land?: { x: number; y: number } }, time: number) {
+export function mortarShell(ctx: CanvasRenderingContext2D, shot: Shot & { fuse?: number; flight?: number; land?: { x: number; y: number } }, time: number, reduced: boolean) {
   if (shot.fuse === undefined || !shot.flight || !shot.land) return
   const k = 1 - shot.fuse / shot.flight
   const lx = shot.land.x * horizontal, ly = shot.land.y * vertical
-  const r = mortarRadius * horizontal
-  ctx.strokeStyle = k > .7 && Math.floor(time * 16) % 2 ? '#ffffff' : '#ff8a2a'
+  const rx = mortarRadius * horizontal, ry = mortarRadius * vertical
+  ctx.strokeStyle = k > .7 && (reduced || Math.floor(time * 16) % 2) ? '#ffffff' : '#ff8a2a'
   ctx.lineWidth = 2
   ctx.beginPath()
-  ctx.arc(lx, ly, r, 0, tau)
+  ctx.ellipse(lx, ly, rx, ry, 0, 0, tau)
   ctx.stroke()
   ctx.fillStyle = '#ff6a1c22'
   ctx.beginPath()
-  ctx.arc(lx, ly, r * k, 0, tau)
+  ctx.ellipse(lx, ly, rx * k, ry * k, 0, 0, tau)
   ctx.fill()
   const x = shot.x * horizontal, y = shot.y * vertical - Math.sin(Math.PI * k) * 70
   ctx.fillStyle = '#0000004d'

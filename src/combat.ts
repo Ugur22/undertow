@@ -80,6 +80,7 @@ export const tapeLength = 3.2
 export const rewindRate = .8
 export const rewindWarning = .6
 const cueWarning = .86
+// Gatekeeper always parks over the first open lane; overdrive opens a second one away from him.
 export type TollGate = { open: number[]; next?: number[]; shift: number; warn: number; shifts: number; age: number }
 export type Rail = {
   boss: Enemy
@@ -699,7 +700,7 @@ export class Combat {
     const previousX = p.x
     const previousY = p.y
     p.x = clamp(p.x + input.dx * flightSpeed * dt / horizontal, 26, 454)
-    p.y = clamp(p.y + input.dy * flightSpeed * dt / vertical, this.tollGate ? gateRow + 44 : 42, 598)
+    p.y = clamp(p.y + input.dy * flightSpeed * dt / vertical, this.tollGate ? Math.min(gateRow + 44, 42 + this.tollGate.age * 500) : 42, 598)
     if (this.tide) {
       const flow = this.drift(p.x, p.y)
       p.x = clamp(p.x + flow.x * dt, 26, 454)
@@ -710,8 +711,10 @@ export class Combat {
       const dx = p.x - b.x, dy = p.y - b.y
       const ox = b.w + 14 - Math.abs(dx), oy = b.h + 18 - Math.abs(dy)
       if (ox <= 0 || oy <= 0) continue
-      if (ox < oy) p.x = clamp(p.x + (dx < 0 ? -ox : ox), 26, 454)
-      else p.y = clamp(p.y + (dy < 0 ? -oy : oy), 42, 598)
+      // Faster than the jet, so it holds, but a column rising under the jet nudges it aside instead of teleporting it.
+      const push = Math.min(ox, oy, 600 * dt)
+      if (ox < oy) p.x = clamp(p.x + (dx < 0 ? -push : push), 26, 454)
+      else p.y = clamp(p.y + (dy < 0 ? -push : push), 42, 598)
     }
     if (dt > 0) {
       this.playerVx += ((p.x - previousX) / dt - this.playerVx) * (1 - Math.exp(-dt * 8))
@@ -909,6 +912,7 @@ export class Combat {
     const distance = (e: Enemy) => Math.hypot(e.x - from.x, e.y - from.y)
     const targets = this.enemies
       .filter(e => e.hp > 0 && e.y >= 0 && e.y < 640)
+      .filter(e => !this.screened(from, e))
       .filter(e => manual || Math.abs(e.x - from.x) * horizontal <= eclipseRadius)
       .sort((a, b) => distance(a) - distance(b))
     const base = manual ? this.eclipseArcs : 1
@@ -979,7 +983,7 @@ export class Combat {
   private beamStop(x: number, y: number) {
     let stop: number | undefined
     for (const b of this.barriers) {
-      if (Math.abs(x - b.x) <= b.w && b.y + b.h <= y) stop = Math.max(stop ?? -Infinity, b.y + b.h)
+      if (Math.abs(x - b.x) <= b.w && b.y - b.h < y) stop = Math.max(stop ?? -Infinity, Math.min(y, b.y + b.h))
     }
     return stop
   }
@@ -1114,10 +1118,13 @@ export class Combat {
         this.beams.push({ offset, stop: stops[i], life: .15 })
       }
       for (const enemy of targets) {
-        const side = enemy.x < from.x ? 0 : 1
-        const x = from.x + (side ? wingLaser.x : -wingLaser.x)
-        if (enemy.y > (stops[side] ?? -Infinity) && Math.abs(enemy.x - x) <= fleet[enemy.kind].w + 1) {
+        const near = enemy.x < from.x ? 0 : 1
+        // One hit per pulse, from the nearer beam unless a barrier cuts it short.
+        for (const side of [near, 1 - near]) {
+          const x = from.x + (side ? wingLaser.x : -wingLaser.x)
+          if (enemy.y <= (stops[side] ?? -Infinity) || Math.abs(enemy.x - x) > fleet[enemy.kind].w + 1) continue
           this.damage(enemy, 3, { x, y: enemy.y })
+          break
         }
       }
     }
@@ -1200,7 +1207,7 @@ export class Combat {
       case 'tug': {
         // Toll boats plug the lane Gatekeeper sits over, soaking up the shots meant for him.
         const gate = this.tollGate
-        const goal = gate ? laneX(gate.open[gate.shifts % gate.open.length]) : e.origin
+        const goal = gate ? laneX(gate.open[0]) : e.origin
         e.x += clamp(goal - e.x, -120 * dt, 120 * dt)
         e.y = Math.min(gateRow + 22, e.y + dt * 140)
         return
@@ -1351,8 +1358,7 @@ export class Combat {
       // Gatekeeper parks over the open gate and moves with the warning lamps, so he arrives as it opens.
       const gate = this.advanceTollGate(e, dt, level)
       if (gate) {
-        const lanes = gate.next ?? gate.open
-        const goal = laneX(lanes[gate.shifts % lanes.length])
+        const goal = laneX((gate.next ?? gate.open)[0])
         const step = (235 + rage * 40) * dt
         e.x += clamp(goal - e.x, -step, step)
       }
@@ -1590,9 +1596,10 @@ export class Combat {
     gate.age += dt
     if (!gate.next && e.age >= gate.shift - gate.warn) {
       // Never reopen a lane next to the old one, so every move is a real relocation.
-      const from = gate.open[gate.shifts % gate.open.length]
+      const from = gate.open[0]
       const lane = (from + [3, 2, 4][gate.shifts % 3]) % gateLanes
-      gate.next = level >= 2 ? [lane, (lane + 3) % gateLanes] : [lane]
+      const spare = (lane + 3) % gateLanes
+      gate.next = level >= 2 ? [lane, spare === from ? (lane + 2) % gateLanes : spare] : [lane]
     }
     if (gate.next && e.age >= gate.shift) {
       gate.open = gate.next
@@ -1693,7 +1700,7 @@ export class Combat {
             gun: 0, halfWidth: 30, damage: 18, warning: .95, countdown: .95, tint })
         }
         if (overdrive && !this.enemies.some(t => t.kind === 'tug')) {
-          const x = laneX(gate?.open[(gate.shifts + 1) % gate.open.length] ?? 2)
+          const x = laneX(gate?.open[1] ?? gate?.open[0] ?? 2)
           const { hp } = fleet.tug
           this.enemies.push({ kind: 'tug', x, y: -20, hp, maxHp: hp, origin: x, age: 0, flash: 0, windup: 0, nextVolley: Infinity, volleys: 0 })
         }
@@ -1776,7 +1783,8 @@ export class Combat {
         const gate = this.tollGate
         const settled = gate && !gate.next && gate.open.some(lane => Math.abs(laneX(lane) - e.x) < 4)
         // The red nose still means move: the spinal rail fires straight down the open lane.
-        if (settled && phase === 5 && !this.well && !this.rails.length) {
+        const clear = gate && e.age + 1.05 + railDuration < gate.shift - gate.warn
+        if (settled && clear && phase === 5 && !this.well && !this.rails.length) {
           this.rails.push({ boss: e, target: { x: e.x, y: 640 }, gun: 0, warning: 1.05, countdown: 1.05, tint: 'crimson' })
         }
         if (phase % 3 === 2) {

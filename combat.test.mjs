@@ -1693,6 +1693,82 @@ test('in overdrive two lanes open and a toll boat plugs the one Gatekeeper cover
   assert.ok(game.tollGate.open.some(lane => Math.abs(laneX(lane) - tug.x) < 30))
 })
 
+test('in overdrive Gatekeeper stays over the lane he warned about, and every shift opens a new pair', () => {
+  const { game, boss } = gatekeeper(90)
+  game.invincible = 1000
+  let shifts = 0
+  for (let i = 0; i < 120 * 40; i++) {
+    const before = game.tollGate && [...game.tollGate.open]
+    idle(game)
+    if (!before || before.join() === game.tollGate.open.join()) continue
+    shifts++
+    assert.ok(Math.abs(boss.x - laneX(game.tollGate.open[0])) < 12)
+    if (before.length > 1) assert.notDeepEqual([...before].sort(), [...game.tollGate.open].sort())
+  }
+  assert.ok(shifts > 6)
+})
+
+test('the red-nose rail always finishes before the gate moves', () => {
+  for (const hp of [410, 200]) {
+    const { game, boss } = gatekeeper(hp)
+    boss.nextVolley = 2.2
+    game.invincible = 1000
+    game.waves.length = 0
+    let fired = 0
+    for (let i = 0; i < 120 * 60; i++) {
+      idle(game)
+      for (const rail of game.rails) {
+        if (rail.boss !== boss || rail.from) continue
+        fired++
+        assert.ok(!game.tollGate.next)
+        assert.ok(Math.abs(boss.x - rail.target.x) < 4)
+      }
+    }
+    assert.ok(fired > 0)
+  }
+})
+
+test('the gate and columns ease the jet aside instead of teleporting it', () => {
+  for (const [stage, x, y] of [[0, 240, 100], [3, columnSites[0], columnRow]]) {
+    const game = new Combat('slug', stages[stage])
+    game.enemies.push({ ...opponent('boss'), y: -59, age: 0, nextVolley: Infinity })
+    game.invincible = 1000
+    Object.assign(game.player, { x, y })
+    let largest = 0
+    for (let i = 0; i < 120 * 3; i++) {
+      const last = { ...game.player }
+      idle(game)
+      largest = Math.max(largest, Math.hypot(game.player.x - last.x, game.player.y - last.y))
+    }
+    assert.ok(largest > 0 && largest < 6, String(largest))
+  }
+})
+
+test('the open wing beam still hits when a barrier cuts the nearer one, and hugging a barrier blocks it', () => {
+  for (const [wallX, hit] of [[260, true], [240, false]]) {
+    const game = new Combat('laser')
+    const boss = { ...opponent('boss'), x: 245, hp: 500, maxHp: 500, nextVolley: Infinity }
+    game.enemies.push(boss)
+    game.advanceBoss = () => {}
+    game.barriers.push({ x: wallX, y: hit ? 330 : 520, w: hit ? 14 : 20, h: 30, style: 'shutter' })
+    game.fireLaser('laser')
+    assert.equal(boss.hp, hit ? 497 : 500)
+  }
+})
+
+test('Eclipse arcs cannot reach Gatekeeper through closed shutters', () => {
+  for (const lane of [2, 4]) {
+    const { game, boss } = gatekeeper()
+    game.waves.length = 0
+    for (let i = 0; i < 120 * 4; i++) idle(game)
+    game.player.x = laneX(lane)
+    game.loadout = 'eclipse'
+    game.eclipse.charge = 1.8
+    idle(game)
+    assert.equal(boss.hp < 410, lane === 2)
+  }
+})
+
 const sandstorm = (hp = 960) => {
   const game = new Combat('slug', stages[3], { ...readPilot('campaign'), bombs: 1 })
   const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 960, nextVolley: Infinity }
