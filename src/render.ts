@@ -134,6 +134,9 @@ export class FlightView {
         this.burst(x, y, 20, .21)
         break
       case 'hit': this.burst(x, y, 10, .14); break
+      case 'deflect':
+        this.effects.push({ ...project({ x, y }), size: 9, duration: .12, life: .12, repair: true })
+        break
       case 'credit':
         this.pickupNotice = { text: '+' + value + ' CR', life: 1.2 }
         break
@@ -776,7 +779,7 @@ export class FlightView {
       const origin = beam.to
         ? jetBodyPoint(pose, player.x, player.y, beam.offset, -23.5)
         : jetWingPoint(pose, player.x, player.y, beam.offset, -11.5)
-      const end = beam.to ? project(beam.to) : { x: origin.x, y: 0 }
+      const end = beam.to ? project(beam.to) : { x: origin.x, y: (beam.stop ?? 0) * vertical }
       ctx.save()
       ctx.globalAlpha = Math.min(1, beam.life * 12)
       beamLine(ctx, origin.x, origin.y, end.x, end.y, beam.to ? '#da76ff' : '#48aaff')

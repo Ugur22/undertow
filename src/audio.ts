@@ -131,7 +131,7 @@ const noteLength = .58
 const noteSpacing = .094
 const volume = .46
 const lastPlayed = new Map<Sound, number>()
-const spacing: Partial<Record<Sound, number>> = { hit: .042, shoot: .045, drones: .075, intercept: .045, capture: .06, spread: .08, charge: .05, rail: .05, pod: .09, blaster: .09, plasma: .11 }
+const spacing: Partial<Record<Sound, number>> = { hit: .042, deflect: .06, shoot: .045, drones: .075, intercept: .045, capture: .06, spread: .08, charge: .05, rail: .05, pod: .09, blaster: .09, plasma: .11 }
 
 export function enableAudio() {
   if (!window.AudioContext) return
@@ -480,6 +480,9 @@ export function sound(kind: Sound, pan = 0, heavy = false) {
       }
       play('bandpass', 350, 1240, .33, .57, { attack: .08, hold: .04 })
       play('bandpass', 1020, 130, .79, .64, { attack: .09, delay: .14 })
+      break
+    case 'deflect':
+      play('bandpass', 5200 * pitch, 2600, .045, .12, { q: 9 })
       break
     case 'hit':
       play('bandpass', 3100 * pitch, 1050, .052, .26)

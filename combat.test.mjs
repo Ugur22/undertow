@@ -1572,3 +1572,73 @@ test('bosses glide through the half and quarter hull phase changes instead of ju
     assert.ok(largest < 4, `${stage?.place ?? 'Arcade'} boss moved ${largest.toFixed(1)}px in one frame`)
   }
 })
+
+const idle = game => game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false })
+
+test('boss armor turns away every gun and beam, but nukes and the Horizon collapse breach it', () => {
+  for (const loadout of ['slug', 'laser', 'tracker', 'swarm', 'drones', 'spread', 'salvo']) {
+    const game = new Combat(loadout)
+    const boss = { ...opponent('boss'), hp: 500, maxHp: 500, armored: true, nextVolley: Infinity }
+    game.enemies.push(boss)
+    game.advanceBoss = () => {}
+    let deflected = 0
+    for (let i = 0; i < 240; i++) {
+      fire(game)
+      deflected += game.events.filter(e => e.kind === 'deflect').length
+    }
+    assert.equal(boss.hp, 500, loadout)
+    assert.ok(deflected > 0, loadout)
+  }
+  const game = new Combat('slug', stages[0], { ...readPilot('campaign'), bombs: 1 })
+  const boss = { ...opponent('boss'), hp: 500, maxHp: 500, armored: true, nextVolley: Infinity }
+  game.enemies.push(boss)
+  game.advanceBoss = () => {}
+  game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: true })
+  for (let i = 0; i < 130; i++) idle(game)
+  assert.equal(boss.hp, 468)
+})
+
+test('barriers stop rounds from both sides and cut beams short, while lobbed shells fly over', () => {
+  const wall = { x: 240, y: 330, w: 60, h: 16, style: 'column' }
+  const game = new Combat('laser')
+  game.barriers.push(wall)
+  const boss = { ...opponent('boss'), hp: 500, maxHp: 500, nextVolley: Infinity }
+  game.enemies.push(boss)
+  game.advanceBoss = () => {}
+  for (let i = 0; i < 120; i++) fire(game)
+  assert.equal(boss.hp, 500)
+  assert.ok(game.beams.every(b => b.stop === wall.y + wall.h))
+  game.shots.push({ kind: 'orb', weapon: 'bullet', x: 240, y: 250, vx: 0, vy: 260 })
+  game.shots.push({ kind: 'orb', weapon: 'plasma', x: 240, y: 250, vx: 0, vy: 260, lobbed: true })
+  for (let i = 0; i < 60; i++) idle(game)
+  const left = game.shots.filter(s => s.kind === 'orb')
+  assert.equal(left.length, 1)
+  assert.equal(left[0].lobbed, true)
+  game.barriers.length = 0
+  for (let i = 0; i < 60; i++) fire(game)
+  assert.ok(boss.hp < 500)
+})
+
+test('a free segment rail strikes only along its own span', () => {
+  for (const [x, y, hurt] of [[200, 400, true], [300, 400, false], [200, 560, false]]) {
+    const game = new Combat('slug', stages[1])
+    const boss = { ...opponent('boss'), nextVolley: Infinity }
+    game.enemies.push(boss)
+    game.advanceBoss = () => {}
+    Object.assign(game.player, { x, y })
+    game.rails.push({ boss, from: { x: 100, y: 400 }, target: { x: 260, y: 400 }, segment: true, gun: 0, halfWidth: 8, warning: .2, countdown: .2 })
+    for (let i = 0; i < 40; i++) idle(game)
+    assert.equal(game.hp < 100, hurt, `${x},${y}`)
+  }
+})
+
+test('a boss that dives below the screen stays in the fight with its rails armed', () => {
+  const game = new Combat('slug', stages[1])
+  const boss = { ...opponent('boss'), y: 720, nextVolley: Infinity }
+  game.enemies.push(boss)
+  game.advanceBoss = () => {}
+  game.rails.push({ boss, from: { x: 100, y: 300 }, target: { x: 300, y: 300 }, segment: true, gun: 0, warning: .5, countdown: .5 })
+  for (let i = 0; i < 30; i++) idle(game)
+  assert.ok(game.enemies.includes(boss))
+  assert.equal(game.rails.length, 1)
+})

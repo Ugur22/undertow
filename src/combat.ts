@@ -10,13 +10,16 @@ type SwarmShot = Projectile & { kind: 'swarm'; target: Enemy; age: number; fan: 
 type Round = Projectile & {
   kind: 'slug' | 'salvo' | 'spread' | 'droneBolt' | 'orb'
   guidance?: number
+  lobbed?: boolean
   weapon?: HostileWeapon
   accel?: number
   maxSpeed?: number
 }
 export type Shot = Round | SwarmShot
 export type Well = Point & { age: number }
-type Beam = { offset: number; to?: Point; life: number }
+type Beam = { offset: number; to?: Point; stop?: number; life: number }
+// Barriers are axis-aligned boxes (half extents) that stop rounds from both sides; lobbed shells pass over them.
+export type Barrier = Point & { w: number; h: number; style: 'shutter' | 'column' }
 export type Rail = {
   boss: Enemy
   target: Point
@@ -27,9 +30,12 @@ export type Rail = {
   muzzleY?: number
   halfWidth?: number
   damage?: number
+  // A free rail starts here instead of at a boss gun; a segment rail ends at its target instead of the screen edge.
+  from?: Point
+  segment?: boolean
 }
 type CombatEvent = Point & {
-  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma' | 'enrage'
+  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma' | 'enrage' | 'deflect'
   target?: Kind
   value?: number
   implosion?: boolean
@@ -97,6 +103,7 @@ export function cannonPlacement(loadout: Loadout, surging = false): CannonPlacem
   return 'wing'
 }
 type Enemy = Point & {
+  armored?: boolean
   sidestep?: number
   diveX?: number
   nextSpecial?: number
@@ -116,8 +123,18 @@ export function firingLances(enemy: Enemy) {
 }
 
 // The airframe stretches horizontally, so the gun heights stay in sprite pixels.
-export function railPath({ boss, gun, target, countdown, muzzleY, halfWidth }: Rail) {
+export function railPath({ boss, gun, target, countdown, muzzleY, halfWidth, from, segment }: Rail) {
   const width = halfWidth ?? railHalfWidth
+  if (from) {
+    const x = from.x * horizontal, y = from.y * vertical
+    const dx = target.x * horizontal - x, dy = target.y * vertical - y
+    const distance = Math.max(1, Math.hypot(dx, dy))
+    const ux = dx / distance, uy = dy / distance
+    const side = ux < 0 ? -x / ux : ux > 0 ? (viewWidth - x) / ux : Infinity
+    const floor = uy < 0 ? -y / uy : uy > 0 ? (viewHeight - y) / uy : Infinity
+    const reach = segment ? distance : Math.min(side, floor) + width
+    return { x, y, ux, uy, length: countdown > 0 ? reach : reach * Math.min(1, -countdown / .06) }
+  }
   const x = (boss.x + gun) * horizontal
   const y = boss.y * vertical + (muzzleY ?? (gun ? 31 : 54))
   const dx = target.x * horizontal - x
@@ -537,6 +554,7 @@ export class Combat {
   enemies: Enemy[] = []
   shots: Shot[] = []
   rails: Rail[] = []
+  barriers: Barrier[] = []
   private playerVx = 0
   beams: Beam[] = []
   eclipse = { charge: 0, captured: 0, cooldown: 0, rechargeTime: eclipseCooldown }
@@ -663,7 +681,7 @@ export class Combat {
     this.fire(input.fire, dt)
     this.advanceBomb(input.bomb, dt)
     if (this.rails.length) this.rails = this.rails.filter(rail => {
-      if (rail.boss.hp <= 0 || rail.boss.y > 640) return false
+      if (rail.boss.hp <= 0 || (rail.boss.kind !== 'boss' && rail.boss.y > 640)) return false
       const before = rail.countdown
       rail.countdown -= dt
       if (rail.countdown <= -railDuration) return false
@@ -687,7 +705,7 @@ export class Combat {
       if (this.moveShot(s, dt)) this.shots.push(s)
     }
     this.enemies = this.enemies.filter(e => {
-      if (e.hp <= 0 || e.y > 680) return false
+      if (e.hp <= 0 || (e.y > 680 && e.kind !== 'boss')) return false
       if (!this.well && firingLances(e)
         && p.y > e.y + 21 && Math.abs(Math.abs(p.x - e.x) - lanceOffset) < 9) this.hurt(14)
       const { w, h } = fleet[e.kind]
@@ -749,7 +767,7 @@ export class Combat {
     this.bomb = undefined
     this.rails.length = 0
     this.shots = this.shots.filter(s => s.kind !== 'orb')
-    for (const e of this.enemies) if (e.y >= 0 && e.hp > 0) this.damage(e, bomb.link ? 64 : 32, e)
+    for (const e of this.enemies) if (e.y >= 0 && e.hp > 0) this.damage(e, bomb.link ? 64 : 32, e, false, true)
   }
 
   private emit(kind: CombatEvent['kind'], { x, y }: Point, value?: number) {
@@ -764,7 +782,7 @@ export class Combat {
     this.shots = this.shots.filter(s => s.kind !== 'orb')
     for (const e of this.enemies) {
       if (e.hp <= 0 || e.y < 0 || e.y >= 640) continue
-      this.damage(e, e.kind === 'boss' ? horizonBossDamage : e.hp, e, e.kind !== 'boss')
+      this.damage(e, e.kind === 'boss' ? horizonBossDamage : e.hp, e, e.kind !== 'boss', true)
     }
   }
 
@@ -861,6 +879,28 @@ export class Combat {
     if (spent.size) this.shots = this.shots.filter(s => !spent.has(s))
   }
 
+  private barrierAt(x: number, y: number) {
+    return this.barriers.find(b => Math.abs(x - b.x) <= b.w && Math.abs(y - b.y) <= b.h)
+  }
+
+  // Where an upward beam from (x, y) is cut off by the nearest barrier above it.
+  private beamStop(x: number, y: number) {
+    let stop: number | undefined
+    for (const b of this.barriers) {
+      if (Math.abs(x - b.x) <= b.w && b.y + b.h <= y) stop = Math.max(stop ?? -Infinity, b.y + b.h)
+    }
+    return stop
+  }
+
+  private screened(from: Point, to: Point) {
+    if (!this.barriers.length) return false
+    const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 6)
+    for (let i = 1; i < steps; i++) {
+      if (this.barrierAt(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps)) return true
+    }
+    return false
+  }
+
   private resetSwarm() {
     this.swarmLocks.length = 0
     this.swarmTime = 0
@@ -906,6 +946,10 @@ export class Combat {
     s.vy = (-230 * launch + dy * speed * (1 - launch)) / vertical
     s.x = clamp(s.x + dt * s.vx, 2, 478)
     s.y += dt * s.vy
+    if (this.barrierAt(s.x, s.y)) {
+      this.emit('deflect', s)
+      return false
+    }
     const { w, h } = fleet[s.target.kind]
     if (Math.abs(s.x - s.target.x) > w + 2 || Math.abs(s.y - s.target.y) > h + 4) return true
     this.damage(s.target, 3, s)
@@ -964,19 +1008,23 @@ export class Combat {
     const from = { x: this.player.x, y: this.player.y + (tracking ? noseLaser.y : wingLaser.y) }
     const targets = this.enemies.filter(e => e.hp > 0 && e.y >= 0 && e.y < from.y)
     if (tracking) {
-      if (!targets.length) return
+      const visible = targets.filter(e => !this.screened(from, e))
+      if (!visible.length) return
+      targets.splice(0, targets.length, ...visible)
       const distance = (e: Enemy) => Math.hypot(e.x - from.x, e.y - from.y)
       const nearest = targets.reduce((a, b) => distance(a) < distance(b) ? a : b)
       const to = { x: nearest.x, y: nearest.y }
       this.beams.push({ offset: noseLaser.x, to, life: .14 })
       this.damage(nearest, 2, to)
     } else {
-      for (const offset of [-wingLaser.x, wingLaser.x]) {
-        this.beams.push({ offset, life: .15 })
+      const stops = [-wingLaser.x, wingLaser.x].map(offset => this.beamStop(from.x + offset, from.y))
+      for (const [i, offset] of [-wingLaser.x, wingLaser.x].entries()) {
+        this.beams.push({ offset, stop: stops[i], life: .15 })
       }
       for (const enemy of targets) {
-        const x = from.x + (enemy.x < from.x ? -wingLaser.x : wingLaser.x)
-        if (Math.abs(enemy.x - x) <= fleet[enemy.kind].w + 1) {
+        const side = enemy.x < from.x ? 0 : 1
+        const x = from.x + (side ? wingLaser.x : -wingLaser.x)
+        if (enemy.y > (stops[side] ?? -Infinity) && Math.abs(enemy.x - x) <= fleet[enemy.kind].w + 1) {
           this.damage(enemy, 3, { x, y: enemy.y })
         }
       }
@@ -1633,6 +1681,10 @@ export class Combat {
     }
     s.y += dt * s.vy
     if (s.x < -15 || s.x > 495 || s.y < -20 || s.y > 658) return false
+    if ((s.kind !== 'orb' || !s.lobbed) && this.barrierAt(s.x, s.y)) {
+      if (s.kind !== 'orb') this.emit('deflect', s)
+      return false
+    }
     if (s.kind === 'orb') {
       if (this.eclipse.charge && this.eclipse.captured < 8 &&
         Math.hypot((s.x - this.player.x) * horizontal, (s.y - this.player.y) * vertical) <= eclipseRadius) {
@@ -1657,7 +1709,12 @@ export class Combat {
     return true
   }
 
-  private damage(e: Enemy, amount: number, at: Point, implosion = false) {
+  // Nukes and the Horizon collapse breach boss armor, so saving one stays a real answer to a shielded phase.
+  private damage(e: Enemy, amount: number, at: Point, implosion = false, breach = false) {
+    if (e.armored && !breach) {
+      this.emit('deflect', at)
+      return
+    }
     e.hp -= amount
     e.flash = 0.055
     if (e.hp > 0) {
