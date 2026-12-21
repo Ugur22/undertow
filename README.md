@@ -2,11 +2,11 @@
 
 **[Play Undertow in your browser](https://ugur22.github.io/undertow/)**
 
-![Undertow title screen with a fighter jet over Istanbul at sunset](screenshots/title.jpg)
+![Undertow title screen with Şahin and a fighter jet over Istanbul at sunset](screenshots/title.jpg)
 
-*He took his tea. Then he took the jet.*
+*Two jets. One call sign.*
 
-Someone stole the flight codes from a tea tin. Now there's a second jet on radar using your call sign.
+You fly as Şahin, a fictional Turkish pilot. Someone stole your flight codes from a tea tin, and an impostor is using them to slip past radar.
 
 **Undertow** is a vertical shoot ’em up for the browser, built with TypeScript and Phaser 3. Chase the impostor from Istanbul to Lake Van, dodge guided missiles, and decide when to spend your one black hole.
 
@@ -36,7 +36,7 @@ Fly through **Istanbul, Cappadocia, Antalya, Amman, Dubai and Van** with spoken 
 - **Try a new weapon.** Bank left or right to aim your Wingman Drones, or keep firing to launch Swarm Micro-Missiles at up to five targets. Karahan pays 80% of the shop price for guns and unused nukes. The same rate applies to trade-ins.
 - **Stock up on nukes.** Carry up to five. Fire two within one second for a Hyper Blast. Unused nukes carry over between flights.
 - **Unlock Event Horizon.** Once per flight, pull enemies and incoming shots into a black hole. Bosses resist the pull but take damage when it collapses.
-- **Grab the çay.** Pepe restores up to 25 hull points or adds armor at full health. Portraits give credits and a gold S gives you an extra life.
+- **Grab the çay.** Pepe restores up to 25 hull points or adds armor at full health. Şahin portraits give credits and a gold S gives you an extra life.
 
 ## Controls
 

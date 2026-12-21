@@ -724,7 +724,8 @@ export class FlightView {
       ctx.clip()
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(portrait, 39, 3, 620, 620, -21, -21, 42, 42)
+      const size = portrait.naturalWidth * .66
+      ctx.drawImage(portrait, (portrait.naturalWidth - size) / 2, 0, size, size, -21, -21, 42, 42)
       ctx.restore()
     }
     ctx.fillStyle = '#100f1e'

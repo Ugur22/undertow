@@ -193,28 +193,8 @@ function jet(ctx: CanvasRenderingContext2D) {
   path('M26 44L27 47 26 51 25 47Z', gold)
 }
 
-const sheet = new Image()
-sheet.src = new URL('./stickers.png', import.meta.url).href
-
-// The supplied sprite sheet has an opaque chat background, including inside the arms.
-const frames = {
-  repair: [441, 44, 172, 132, 'M445 105 Q439 54 452 49 Q474 42 485 49 L493 63 Q491 102 501 104 L518 98 Q538 82 566 95 L559 71 Q556 54 579 54 L599 54 Q611 54 611 72 L609 119 Q605 144 577 150 L582 161 L543 162 Q525 184 483 165 L482 146 Q445 142 445 105Z'],
-  won: [239, 51, 160, 144, 'M240 194 L241 125 Q241 116 253 109 L249 86 Q249 79 269 80 L266 61 Q267 48 279 54 Q292 62 292 79 Q311 50 348 65 Q375 76 375 104 L372 132 L365 150 L396 145 L398 194Z'],
-  lost: [32, 30, 154, 176, 'M43 81 Q67 21 135 34 Q190 52 184 133 Q181 203 139 204 L57 203 Q26 195 34 125 L44 96Z'],
-} as const
-
-export function sticker(frame: keyof typeof frames) {
-  const [x, y, width, height, outline] = frames[frame]
-  return illustration(frame, width / spriteScale, height / spriteScale, ctx => {
-    const draw = () => {
-      ctx.setTransform(1, 0, 0, 1, -x, -y)
-      ctx.clip(new Path2D(outline))
-      ctx.drawImage(sheet, 0, 0)
-    }
-    if (sheet.naturalWidth) draw()
-    else sheet.addEventListener('load', draw, { once: true })
-  })
-}
+const repair = new Image()
+repair.src = new URL('./repair.png', import.meta.url).href
 
 function scout({ box: b, line: l, poly: p }: Pen) {
   p(navy, 15, 6, 2, 3, 1, 13, 12, 20, 15, 28)
@@ -1190,7 +1170,12 @@ export function sprite(name: Sprite, terrain?: Stage['terrain']): HTMLCanvasElem
       b(gold, 14, 12, 2, 3)
       b(lemon, 8, 14, 8, 2)
     }, false)
-    case 'repair': return sticker(name)
+    case 'repair': return illustration(name, 172 / spriteScale, 132 / spriteScale, ctx => {
+      ctx.resetTransform()
+      const draw = () => ctx.drawImage(repair, 0, 0)
+      if (repair.naturalWidth) draw()
+      else repair.addEventListener('load', draw, { once: true })
+    })
   }
 }
 

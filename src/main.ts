@@ -2,7 +2,7 @@
 import Phaser from 'phaser'
 import { briefings, defeats, radio, tips, victories, type Line } from './radio'
 import './style.css'
-import { drawAirframe, sprite, sticker, weapon } from './art'
+import { drawAirframe, sprite, weapon } from './art'
 import { sound, enableAudio, toggleMute, setMusic, stopRadio } from './audio'
 import { campaignPortraitReward, Combat, horizontal, vertical, portraitReward, swarmSize, surgeDuration, type Loadout } from './combat'
 import { FlightView, screenWidth, screenHeight, rail } from './render'
@@ -708,7 +708,13 @@ function result() {
     ? [['campaign', bonus && !complete ? 'Next mission' : 'Flight plan'], ['shop', 'Karahan’s shop'], ['launch', 'Replay']]
     : [['hangar', 'Hangar'], ['launch', 'Fly again'], ['title', 'Main menu']]
   panel('result', heading, missionLabel(), actions)
-  if (won || game.status === 'lost') el('heading').append(sticker(won ? 'won' : 'lost'))
+  if (won || game.status === 'lost') {
+    const badge = new Image()
+    badge.src = document.querySelector<HTMLImageElement>('img.portrait')!.src
+    badge.alt = ''
+    if (!won) badge.className = 'down'
+    el('heading').append(badge)
+  }
   if (won) debrief(game.stage ? victories[selected] : 'breakwater', game.stage?.report, 'victory')
   else if (game.status === 'lost') debrief(defeats[defeatTurn++ % defeats.length], game.stage?.briefing, 'play')
   stats(paid)
@@ -797,7 +803,7 @@ function act(action: string) {
         ['Repair kit', 'Auto-repairs 25 at 75 hull or less'],
         ['Event Horizon', 'H · Unlock once, use once per flight'],
         ['Hyper blast', 'Launch two nukes within 1s'],
-        ['Pepe with çay', '+25 hull or armor'], ['Portrait', '+' + campaignPortraitReward + ' CR · Arcade +' + portraitReward], ['Gold S shield', '+1 life · Shop or pickup'],
+        ['Pepe with çay', '+25 hull or armor'], ['Şahin portrait', '+' + campaignPortraitReward + ' CR · Arcade +' + portraitReward], ['Gold S shield', '+1 life · Shop or pickup'],
         ['Laser surge', 'C · 10s · Own both lasers'],
         ['Pause', 'Esc / P'], ['Sound', 'M'], ['Fullscreen', 'F'],
         ['Controller', 'Stick / D-pad move · ✕ or R2 fire · ○ nuke'],
