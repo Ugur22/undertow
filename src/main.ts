@@ -711,7 +711,7 @@ function result() {
   const complete = bonus && pilot.cleared === stages.length
   const heading = complete ? 'Campaign complete' : won ? 'Mission clear' : game.status === 'lost' ? 'Jet down' : 'Returned to base'
   const actions: [string, string][] = game.stage
-    ? [['campaign', bonus && !complete ? 'Next mission' : 'Flight plan'], ['shop', 'Karahan’s shop'], ['launch', 'Replay']]
+    ? [['campaign', bonus && !complete ? 'Next mission' : 'Flight plan'], ['shop', 'Karahan’s shop'], ['launch', won ? 'Replay mission' : 'Retry mission']]
     : [['hangar', 'Hangar'], ['launch', 'Fly again'], ['title', 'Main menu']]
   panel('result', heading, missionLabel(), actions)
   if (won || game.status === 'lost') {
@@ -801,10 +801,19 @@ function act(action: string) {
       openRun('campaign')
       break
     case 'help':
-      panel('help', 'Controls', 'Flight manual', [['title', 'Main menu']])
+      panel('help', 'Flight controls', 'Flight manual', [['advanced', 'Advanced systems'], ['title', 'Main menu']])
       rows([
         ['Move', 'WASD / Arrows'], ['Fire', 'Space / Z'], ['Steer & fire', 'Hold & drag'],
-        ['Switch weapon', 'Q / E / Right click'], ['Select slot', slotRange], ['Nukes', 'X / Shift · Buy up to 5 in the shop'],
+        ['Switch weapon', 'Q / E / Right click'], ['Select slot', slotRange], ['Nuke', 'X / Shift'],
+        ['Pause', 'Esc / P'], ['Sound', 'M'], ['Fullscreen', 'F'],
+        ['Controller', 'Stick / D-pad move · ✕ or R2 fire · ○ nuke'],
+        ['', 'L1 / R1 switch · Options pause'],
+      ])
+      break
+    case 'advanced':
+      panel('help', 'Advanced systems', 'Flight manual', [['help', 'Flight controls'], ['title', 'Main menu']])
+      rows([
+        ['Nukes', 'Carry up to 5 · Restock in the shop'],
         ['Wingman Drones', 'Auto-fire · Steer left or right to aim'],
         ['Swarm', 'Hold fire · Five guided missiles per salvo'],
         ['Repair kit', 'Auto-repairs 25 at 75 hull or less'],
@@ -812,9 +821,7 @@ function act(action: string) {
         ['Hyper blast', 'Launch two nukes within 1s'],
         ['Pepe with çay', '+25 hull or armor'], ['Şahin portrait', '+' + campaignPortraitReward + ' CR · Arcade +' + portraitReward], ['Gold S shield', '+1 life · Shop or pickup'],
         ['Laser surge', 'C · 10s · Own both lasers'],
-        ['Pause', 'Esc / P'], ['Sound', 'M'], ['Fullscreen', 'F'],
-        ['Controller', 'Stick / D-pad move · ✕ or R2 fire · ○ nuke'],
-        ['', '□ surge · △ Event Horizon · L1 / R1 switch · Options pause'],
+        ['Controller', '□ surge · △ Event Horizon'],
       ])
       break
   }

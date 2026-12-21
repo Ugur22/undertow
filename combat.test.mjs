@@ -206,7 +206,7 @@ test('Event Horizon is a permanent unlock with one activation per flight, indepe
     trigger(game)
     assert.ok(game.well)
     assert.equal(game.loadout, 'slug')
-    assert.equal(game.bombs, 0)
+    assert.equal(game.bombs, pilot.bombs)
     game.loadout = 'swarm'
     let collapses = 0
     for (let i = 0; i < horizonDuration * 120 + 100; i++) {
@@ -271,6 +271,7 @@ test('legacy Horizon ownership migrates out of slot nine without losing credits 
 test('nukes cost credits, cap at five and stay spent across saves, losses and aborts', () => {
   for (const run of ['campaign', 'arcade']) {
     const pilot = readPilot(run)
+    pilot.bombs = 0
     const cost = supplies.bomb[run]
     assert.equal(buySupply(pilot, run, 'bomb'), false)
     pilot.bank = cost * 6
@@ -738,19 +739,22 @@ test('switching weapons and activating laser surge dynamically reposition bullet
   assert.equal(game.cannonMount, 'wing')
 })
 
-test('campaign starts with only cannons, separately from old Arcade saves', () => {
+test('a fresh campaign starts with cannons and a single nuke, separately from old Arcade saves', () => {
   const pilot = readPilot('campaign')
-  assert.deepEqual(pilot, { bank: 0, owned: ['slug'], equipped: 'slug', best: 0, cleared: 0, bombs: 0, repair: false, shield: false, horizon: false })
+  assert.deepEqual(pilot, { bank: 0, owned: ['slug'], equipped: 'slug', best: 0, cleared: 0, bombs: 1, repair: false, shield: false, horizon: false })
+  assert.equal(readPilot('arcade').bombs, 0)
   const legacy = readPilot('arcade', JSON.stringify({ bank: 150, best: 250, owned: ['rocket'], equipped: 'rocket' }))
   assert.equal(legacy.owned.length, 6)
   assert.equal(legacy.equipped, 'drones')
   assert.equal(price('arcade', 'tracker'), 1000)
   assert.deepEqual(readPilot('campaign', '{'), pilot)
   assert.deepEqual(readPilot('campaign', JSON.stringify({ ...pilot, cleared: 99, owned: ['missing'], equipped: 'missing' })), pilot)
-  const game = new Combat('slug', stages[0])
+  const game = new Combat('slug', stages[0], pilot)
   assert.equal(game.activateSurge(), false)
   game.step(1 / 120, { dx: 0, dy: 0, fire: true, bomb: true })
-  assert.equal(game.bomb, undefined)
+  assert.ok(game.bomb)
+  assert.equal(game.bombs, 0)
+  assert.equal(readPilot('campaign', JSON.stringify({ ...pilot, bombs: game.bombs })).bombs, 0)
   assert.deepEqual(game.shots.map(s => s.kind), ['slug', 'slug'])
 })
 
@@ -1160,6 +1164,7 @@ test('stowing spare weapons trims the Q/E flight rack while preserving Laser Sur
 
 test('unused campaign nukes sell for 20 CR each without affecting Arcade or Event Horizon', () => {
   const campaign = readPilot('campaign')
+  campaign.bombs = 0
   campaign.bank = 75
   assert.equal(sellSupply(campaign, 'campaign', 'bomb'), false)
   assert.ok(buySupply(campaign, 'campaign', 'bomb'))
@@ -1427,6 +1432,22 @@ test('every campaign boss flies a distinct trajectory, uses unique Raptor weapon
   assert.equal(new Set(signatures).size, stages.length)
   assert.equal(railThemes.get('strait'), 'crimson')
   assert.equal(railThemes.get('hills'), 'amber')
+})
+
+test('the Istanbul ceiling strike warns first, allows an escape and punishes staying put', () => {
+  for (const escape of [true, false]) {
+    const game = new Combat('slug', stages[0])
+    game.waves.length = 0
+    game.player = { x: 60, y: 42 }
+    for (let i = 0; i < 350; i++) tick(game)
+    assert.equal(game.shots.length, 0)
+    for (let i = 0; i < 20; i++) tick(game)
+    assert.equal(game.shots[0].land.x, 60)
+    assert.ok(game.shots[0].fuse > 1)
+    if (escape) game.player.y = 220
+    for (let i = 0; i < 152; i++) tick(game)
+    assert.equal(game.hp, escape ? 100 : 84)
+  }
 })
 
 test('chasing targets blindly without dodging enemy fire cannot clear Istanbul', () => {
@@ -1806,6 +1827,16 @@ test('four Citadel columns shelter the jet from curtain fire and cannot be flown
   assert.ok(game.player.y >= columnRow + 30 + 18)
 })
 
+test('Sandstorm leads the jet with a single extra phase-one mortar at twelve seconds', () => {
+  const { game, boss } = sandstorm()
+  game.waves.length = 0
+  while (boss.age < 11.8) idle(game)
+  assert.equal(game.shots.length, 0)
+  for (let i = 0; i < 36; i++) game.step(1 / 120, { dx: .5, dy: 0, fire: false, bomb: false })
+  assert.equal(game.shots.length, 1)
+  assert.ok(game.shots[0].land.x > game.player.x)
+})
+
 test('Sandstorm mortars arc over the columns and only burst where they land', () => {
   const { game, boss } = sandstorm()
   game.player.x = columnSites[1]
@@ -1868,6 +1899,7 @@ test('Kestrel perches open to fire, marks its run, then rips through it armored'
   assert.ok(Math.abs(boss.y - perchY) < 6)
   while (!boss.run) tick(game)
   const { at, from } = boss.run
+  assert.ok(at - boss.age >= .79)
   while (boss.age < at - .01) tick(game)
   assert.ok(Math.hypot(boss.x - from.x, boss.y - from.y) < 1)
   for (let i = 0; i < 30; i++) tick(game)
@@ -1925,6 +1957,28 @@ const riptide = (hp = 740) => {
   game.invincible = 1000
   return { game, boss }
 }
+
+test('Riptide warns a sustained pursuer before the three-shot counterattack', () => {
+  const { game, boss } = riptide()
+  game.waves.length = 0
+  const follow = frames => {
+    for (let i = 0; i < frames; i++) {
+      game.player.x = boss.x
+      idle(game)
+    }
+  }
+  follow(280)
+  assert.equal(boss.aligned, undefined)
+  follow(250)
+  assert.ok(boss.aligned >= 2)
+  game.player.x = 40
+  idle(game)
+  assert.equal(boss.aligned, 0)
+  follow(315)
+  assert.equal(game.shots.length, 0)
+  follow(5)
+  assert.equal(game.shots.filter(s => s.weapon === 'plasma').length, 3)
+})
 
 test('Riptide drags the jet and hostile rounds sideways, but only below the waterline', () => {
   const { game } = riptide()
@@ -1984,9 +2038,9 @@ test('Riptide opposes two bands in phase two, then opens a rip that feeds a beam
   assert.ok(game.tide.rip)
 })
 
-const nightfall = (hp = 1180, bombs = 0) => {
+const nightfall = (hp = stages[4].hp, bombs = 0) => {
   const game = new Combat('slug', stages[4], { ...readPilot('campaign'), bombs })
-  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 1180, nextVolley: Infinity }
+  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: stages[4].hp, nextVolley: Infinity }
   game.enemies.push(boss)
   // Keep escorts and seekers out so only the uplinks can touch the jet.
   game.bossEscort = game.bossSpecial = () => {}
@@ -2063,7 +2117,7 @@ test('a live uplink cannot be cut and burns whoever sits on it when it fires', (
 })
 
 test('a nuke disarms a live uplink, which can then be cut', () => {
-  const { game, links } = nightfall(1180, 1)
+  const { game, links } = nightfall(stages[4].hp, 1)
   while (!links().some(l => game.linkArmed(l))) idle(game)
   const live = links().find(l => game.linkArmed(l))
   live.rail.countdown = live.rail.warning = 5
@@ -2076,7 +2130,7 @@ test('a nuke disarms a live uplink, which can then be cut', () => {
 })
 
 test('Nightfall raises more uplinks each phase and always leaves one safe while several stand', () => {
-  for (const [hp, count, open] of [[1180, 2, 9], [590, 3, 8.5], [290, 4, 8]]) {
+  for (const [hp, count, open] of [[stages[4].hp, 2, 10], [stages[4].hp / 2, 3, 8.5], [stages[4].hp / 4, 4, 8]]) {
     const { game, boss, links } = nightfall(hp)
     assert.equal(links().length, count)
     let armed = 0
@@ -2101,10 +2155,10 @@ test('Nightfall raises more uplinks each phase and always leaves one safe while 
   }
 })
 
-const echo = (hp = 1280, gear) => {
+const echo = (hp = stages[5].hp, gear) => {
   const game = new Combat('slug', stages[5], gear)
   game.waves.length = 0
-  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 1280, nextVolley: 2.2 }
+  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: stages[5].hp, nextVolley: 2.2 }
   game.enemies.push(boss)
   game.invincible = 1000
   return { game, boss }
@@ -2124,7 +2178,7 @@ test('Echo is armored while he records and only opens his core for the rewind', 
     assert.equal(!boss.armored, game.tape.rewinding)
     if (boss.hp < hp) assert.ok(game.tape.rewinding)
   }
-  assert.ok(boss.hp < 1280)
+  assert.ok(boss.hp < boss.maxHp)
 })
 
 test('recorded rounds retrace their path into the guns, some from below the screen, while Echo flies his own path back', () => {
@@ -2156,7 +2210,7 @@ test('recorded rounds retrace their path into the guns, some from below the scre
 })
 
 test('a phase two rail burns again in violet on the line it was recorded on', () => {
-  const { game } = echo(600)
+  const { game } = echo(stages[5].hp / 2)
   const strikes = { jade: [], violet: [] }
   while (!game.tape) idle(game)
   while (!game.tape.rewinding || game.tape.t > .1) {
@@ -2177,7 +2231,7 @@ test('a phase two rail burns again in violet on the line it was recorded on', ()
 })
 
 test('in overdrive Echo records more rails and fires live sabots over the rewind', () => {
-  const { game } = echo(300)
+  const { game } = echo(stages[5].hp / 4)
   while (!game.tape) idle(game)
   while (!game.tape.rewinding) idle(game)
   assert.ok(game.tape.cues.length + game.rails.filter(r => r.tint === 'violet').length >= 3)
@@ -2189,13 +2243,34 @@ test('in overdrive Echo records more rails and fires live sabots over the rewind
   assert.ok(live)
 })
 
+test('Echo leaves enough warning to replay each overdrive rail on its own line', () => {
+  const { game } = echo(stages[5].hp / 4)
+  while (!game.tape) idle(game)
+  const strikes = []
+  while (!game.tape.rewinding || game.tape.t > .1) {
+    idle(game)
+    for (const rail of game.rails) {
+      if (rail.countdown > 0 || rail.countdown <= -1 / 120) continue
+      assert.equal(rail.warning, 1.01)
+      const path = railPath(rail)
+      if (rail.tint === 'jade') strikes.push(path)
+      else {
+        const original = strikes.pop()
+        assert.ok(Math.abs(path.x - original.x) < 6)
+        assert.ok(Math.abs(path.ux - original.ux) < .03)
+      }
+    }
+  }
+  assert.equal(strikes.length, 0)
+})
+
 test('a nuke wipes the tape, so nothing it cleared comes back in the rewind', () => {
-  const { game, boss } = echo(600, { ...readPilot('campaign'), bombs: 1 })
+  const { game, boss } = echo(stages[5].hp / 2, { ...readPilot('campaign'), bombs: 1 })
   while (!game.tape || game.tape.t < .9) idle(game)
   assert.ok(recorded(game).length && game.tape.cues.length)
   game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: true })
   while (game.bomb) idle(game)
-  assert.equal(boss.hp, 568)
+  assert.equal(boss.hp, stages[5].hp / 2 - 32)
   assert.equal(game.tape.cues.length, 0)
   assert.equal(recorded(game).length, 0)
   while (!game.tape.rewinding) idle(game)
@@ -2206,7 +2281,7 @@ test('a nuke wipes the tape, so nothing it cleared comes back in the rewind', ()
 })
 
 test('the Horizon and Eclipse take recorded rounds for good', () => {
-  const { game } = echo(1280, { ...readPilot('campaign'), horizon: true })
+  const { game } = echo(stages[5].hp, { ...readPilot('campaign'), horizon: true })
   while (!game.tape || game.tape.t < 1.5) idle(game)
   game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false, horizon: true })
   while (game.well) idle(game)

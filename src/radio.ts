@@ -96,7 +96,7 @@ export function radio(screen: HTMLElement, enable: () => void) {
         screen.classList.toggle('playing', !!active)
       }
       if (seconds === null) {
-        label.textContent = 'Replay'
+        label.textContent = screen.classList.contains('debrief') ? 'Replay message' : 'Replay'
         button.onclick = () => listen(false)
       }
     }

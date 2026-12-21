@@ -1,8 +1,8 @@
 import { drawJetAirframe, drawJetShadow, sprite, spriteScale, type Sprite } from './art'
 import { sound } from './audio'
 import {
-  type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning, runHeading,
-  horizontal, vertical, scrollSpeed, viewWidth as WIDTH, viewHeight as VIEW,
+  type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning, runHeading, linkRise, tapeLength, rewindWarning,
+  bossIntro, alignmentTime, counterWarning, horizontal, vertical, scrollSpeed, viewWidth as WIDTH, viewHeight as VIEW,
 } from './combat'
 import { JetAttitude, jetBodyPoint, jetWingPoint, type JetPose } from './jetMotion'
 import { drawLandscape } from './ocean'
@@ -144,7 +144,7 @@ export class FlightView {
         for (let i = 0; i < 5; i++) this.burst(x + (i - 2) * 6, y - 30 + i * 15, 22, .5, undefined, i * .06)
         break
       case 'cut':
-        this.effects.push({ ...project({ x, y }), size: 34, duration: .3, life: .3, repair: true })
+        this.effects.push({ ...project({ x, y }), size: 42, duration: .35, life: .35, repair: true, label: 'LINK CUT' })
         break
       case 'rewind':
         this.effects.push({ ...project({ x, y }), size: 110, duration: .45, life: .45, repair: true })
@@ -154,7 +154,7 @@ export class FlightView {
         this.effects.push({ ...project({ x, y }), size: 130, duration: .5, life: .5, repair: true })
         break
       case 'deflect':
-        this.effects.push({ ...project({ x, y }), size: 9, duration: .12, life: .12, repair: true })
+        this.effects.push({ ...project({ x, y }), size: 15, duration: .17, life: .17, repair: true })
         break
       case 'credit':
         this.pickupNotice = { text: '+' + value + ' CR', life: 1.2 }
@@ -347,7 +347,7 @@ export class FlightView {
     const ctx = this.ctx
     const reduced = reducedMotion.matches
     const reveal = reduced ? 1 : 1 - Math.max(0, 1 - age / .55) ** 4
-    const fade = Math.min(1, (2.35 - age) * 3)
+    const fade = Math.min(1, (bossIntro - age) * 3)
     ctx.save()
     ctx.globalAlpha = fade
     const accent = stage?.terrain === 'reef' ? '#36e8ff'
@@ -662,7 +662,7 @@ export class FlightView {
       this.shake *= Math.exp(-13 * dt)
     }
     const landmark = drawLandscape(ctx, game.scroll * vertical + (time - game.time) * 30, time, game.stage?.terrain)
-    const entering = enemies.find(e => e.kind === 'boss' && e.age < 2.35)
+    const entering = enemies.find(e => e.kind === 'boss' && e.age < bossIntro)
     if (entering) this.arrival(entering, game.stage)
     ctx.globalAlpha = .38
     for (const e of enemies) {
@@ -783,6 +783,17 @@ export class FlightView {
           ctx.fillRect(gx - 2, gy - 2, 4, 4)
         }
       }
+    }
+    if (boss?.aligned && boss.aligned >= alignmentTime) {
+      const y = boss.y + 55 * vertical
+      const radius = 8 + (alignmentTime + counterWarning - boss.aligned) * 32
+      glow(ctx, '#ff244c', boss.x, y, 34)
+      ctx.strokeStyle = '#ffdbbf'
+      ctx.lineWidth = 2.5
+      ctx.beginPath()
+      ctx.arc(boss.x, y, radius, 0, Math.PI * 2)
+      ctx.stroke()
+      this.text('BREAK AWAY', boss.x, y + 39, '#ffcd9e', 13)
     }
     if (boss?.armored && game.stage?.terrain === 'city') bossShield(ctx, boss.x, boss.y, '#35e6ff', time, reducedMotion.matches)
     if (boss && game.tape) {
@@ -950,13 +961,14 @@ export class FlightView {
         ctx.save()
         ctx.translate(x, y)
         ctx.rotate(heading)
-        glow(ctx, '#ff9e2c', 0, 0, 9, 13)
+        glow(ctx, '#ff9e2c', 0, 0, 14, 18)
         ctx.fillStyle = '#ffd06880'
         ctx.beginPath()
         ctx.moveTo(-1, 0)
         ctx.lineTo(0, -9)
         ctx.lineTo(1, 0)
         ctx.fill()
+        ctx.scale(1.65, 1.25)
         this.image('bullet', 0, 0)
         ctx.restore()
       } else if (shot.weapon === 'sabot') {
@@ -970,6 +982,7 @@ export class FlightView {
         ctx.lineTo(0, -18)
         ctx.lineTo(1.4, 2)
         ctx.fill()
+        ctx.scale(1.4, 1)
         this.image('sabot', 0, 0)
         ctx.restore()
       } else if (shot.weapon === 'energy') {
@@ -991,6 +1004,7 @@ export class FlightView {
         ctx.translate(x, y)
         ctx.rotate(heading)
         glow(ctx, '#1cc4ff', 0, 0, 24, 18)
+        ctx.scale(1.1, 1.35)
         this.image('pulse', 0, 0)
         ctx.restore()
       } else {
@@ -1070,26 +1084,52 @@ export class FlightView {
     if (game.bomb?.link) {
       this.text('HYPER', 61, VIEW - 34, gold, 13)
     }
+    const player = project(game.player)
+    ctx.save()
+    if (player.y < 60 && player.x < (game.lives ? 220 : 155)) ctx.translate(0, VIEW - 80)
     if (game.lives) {
       this.image('life', 148, 15)
       this.text('×' + game.lives, 173, 20, gold, 14)
     }
     const score = String(game.credits).padStart(7, '0') + ' CR'
     this.text(score, 62, 19, '#ff962e', 18)
+    ctx.restore()
+    ctx.save()
+    if (player.y < 98 && player.x > WIDTH - 130) ctx.translate(0, VIEW - 80)
     ctx.fillStyle = '#041124df'
     ctx.fillRect(WIDTH - 98, 3, 94, 22 + 18 * (Number(!!game.reserve) + Number(game.repair)))
     this.text('HULL ' + game.hp, WIDTH - 51, 19, game.hp <= 30 ? orange : '#6fffc2', 14)
     if (game.reserve) this.text('ARMOR ' + game.reserve, WIDTH - 51, 37, cyan, 14)
     if (game.repair) this.text('KIT +25', WIDTH - 51, game.reserve ? 55 : 37, '#6fffc2', 14)
+    ctx.restore()
     if (this.pickupNotice) {
-      const player = project(game.player)
       const x = Math.max(50, Math.min(WIDTH - 50, Math.round(player.x)))
       const y = Math.round(player.y) + (player.y < 115 ? 62 : -52)
       ctx.fillStyle = '#041124df'
       ctx.fillRect(x - 48, y - 15, 96, 21)
       this.text(this.pickupNotice.text, x, y, cyan, 14)
     }
-    if (boss?.nextSpecial && game.stage) {
+    const phase = ['I', 'II', 'III'][boss?.level ?? 0]
+    if (boss && game.uplink) {
+      const net = game.uplink
+      const cut = net.links.filter(link => link.cut).length
+      const open = cut === net.links.length
+      const rising = boss.age < net.raised + linkRise
+      const dodge = !open && !rising && net.links.every(link => link.cut || game.linkArmed(link))
+      let hint = (dodge ? 'DODGE RED' : 'CROSS CYAN') + ' · LINKS ' + cut + '/' + net.links.length
+      if (open) hint = 'SHIELD DOWN · FIRE'
+      else if (rising) hint = 'LINKS RISING'
+      ctx.fillStyle = '#041124ef'
+      ctx.fillRect(190, 4, 224, 21)
+      this.text(phase + ' · ' + hint, 302, 19, open ? gold : dodge ? orange : cyan, 13)
+    } else if (game.tape) {
+      const tape = game.tape
+      const pending = tape.t > tapeLength - rewindWarning
+      ctx.fillStyle = '#041124ef'
+      ctx.fillRect(190, 4, 220, 21)
+      const hint = tape.rewinding ? 'REWIND · FIRE' : pending ? 'REWIND INCOMING' : 'RECORDING · SHIELDED'
+      this.text(phase + ' · ' + hint, 300, 19, tape.rewinding || pending ? '#ff98f6' : '#6fffc2', 13)
+    } else if (boss?.nextSpecial && game.stage) {
       const overdrive = boss.hp <= boss.maxHp / 4
       const panel = phasePanel(game.stage, overdrive, game.lives)
       ctx.fillStyle = overdrive ? '#330816eb' : '#20091bdf'

@@ -17,11 +17,11 @@ export const stages = [
     objective: 'Pick up the signal over Amman’s Citadel. Follow Sandstorm north to the transmitter near Jerash.',
     report: 'We traced the signal to Nightfall over Dubai. He’s about to send a whole squadron home under your name.',
     briefing: 'Hide from Sandstorm’s fire behind the columns and lean out to shoot. Leave the ringed ground and any column that glows.' },
-  { place: 'Dubai', region: 'Gulf coast · UAE', terrain: 'city', boss: 'Nightfall', hp: 850, bonus: 600, special: 'Live links',
+  { place: 'Dubai', region: 'Gulf coast · UAE', terrain: 'city', boss: 'Nightfall', hp: 760, bonus: 600, special: 'Live links',
     objective: 'Nightfall’s drones have clearance to land in Istanbul. Cut his command link before they reach the runway.',
     report: 'The drones turned out to sea. One last echo of your call sign just came through over Lake Van.',
     briefing: 'Fly through Nightfall’s cyan links to cut them. Stay clear of the red ones. Cut them all and his shield drops.' },
-  { place: 'Van', region: 'Lake Van · Türkiye', terrain: 'lake', boss: 'Echo', hp: 1280, bonus: 700, special: 'Rewind',
+  { place: 'Van', region: 'Lake Van · Türkiye', terrain: 'lake', boss: 'Echo', hp: 1080, bonus: 700, special: 'Rewind',
     objective: 'Echo has a copy of the stolen codes. Intercept him above the lake before he can rebuild the squadron.',
     report: 'Echo is down and the last copy of the codes went with him. That was the final mission: the whole route is clear. Replay any mission or fly arcade whenever you like.',
     briefing: 'Echo plays his shots, then rewinds them back along the same paths. Watch behind you and hit him during the rewind.' },
@@ -81,7 +81,7 @@ function migrateSlot(item: unknown) {
 }
 
 export function readPilot(run: Run, raw: string | null = null): Pilot {
-  const pilot: Pilot = { bombs: 0, repair: false, shield: false, horizon: false, bank: 0, best: 0, owned: slots.filter(name => price(run, name) === 0), equipped: 'slug', cleared: 0 }
+  const pilot: Pilot = { bombs: run === 'campaign' ? 1 : 0, repair: false, shield: false, horizon: false, bank: 0, best: 0, owned: slots.filter(name => price(run, name) === 0), equipped: 'slug', cleared: 0 }
   if (!raw) return pilot
   try {
     const data = JSON.parse(raw)
@@ -92,7 +92,7 @@ export function readPilot(run: Run, raw: string | null = null): Pilot {
     pilot.shield = data.shield === true
     data.owned = data.owned.map(migrateSlot)
     data.equipped = migrateSlot(data.equipped)
-    if (Number.isSafeInteger(data.bombs) && data.bombs > 0) pilot.bombs = Math.min(bombCapacity, data.bombs)
+    pilot.bombs = Number.isSafeInteger(data.bombs) && data.bombs > 0 ? Math.min(bombCapacity, data.bombs) : 0
     // Legacy pilots carried Horizon in slot 9. Keep the unlock without equipping it as a gun.
     pilot.horizon = data.horizon === true || data.owned.includes('horizon')
     pilot.best = data.best

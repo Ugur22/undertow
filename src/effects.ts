@@ -2,7 +2,7 @@ import {
   horizonCore, horizonScale, type Well, eclipseDuration, eclipseRadius, horizonDuration, horizontal,
   railCharge, railDuration, railHalfWidth, railPath, vertical, type Combat, type RailTint,
   gateLanes, gateRow, laneWidth, type TollGate, type Barrier, type Shot, columnRow, mortarRadius,
-  type Run, runPoint, type Tide, waterline, bandSplit, channelWidth, currentSpeed,
+  type Run, runPoint, runAim, runContact, type Tide, waterline, bandSplit, channelWidth, currentSpeed,
   type Uplink, type Link, linkRise, type Tape, tapeLength, rewindWarning,
 } from './combat'
 
@@ -613,10 +613,13 @@ export function mortarShell(ctx: CanvasRenderingContext2D, shot: Shot & { fuse?:
   const k = 1 - shot.fuse / shot.flight
   const lx = shot.land.x * horizontal, ly = shot.land.y * vertical
   const rx = mortarRadius * horizontal, ry = mortarRadius * vertical
-  ctx.strokeStyle = k > .7 && (reduced || Math.floor(time * 16) % 2) ? '#ffffff' : '#ff8a2a'
-  ctx.lineWidth = 2
   ctx.beginPath()
   ctx.ellipse(lx, ly, rx, ry, 0, 0, tau)
+  ctx.strokeStyle = '#351008cf'
+  ctx.lineWidth = 5
+  ctx.stroke()
+  ctx.strokeStyle = k > .7 && (reduced || Math.floor(time * 16) % 2) ? '#ffffff' : '#ffac44'
+  ctx.lineWidth = 2.5
   ctx.stroke()
   ctx.fillStyle = '#ff6a1c22'
   ctx.beginPath()
@@ -669,20 +672,43 @@ export function contrail(ctx: CanvasRenderingContext2D, rail: Combat['rails'][nu
 
 // The marked run: a dashed amber path Kestrel is about to fly.
 export function runMark(ctx: CanvasRenderingContext2D, run: Run, age: number, time: number, reduced: boolean) {
-  const lead = Math.min(1, Math.max(0, 1 - (run.at - age) / .6))
+  const lead = Math.min(1, Math.max(0, 1 - (run.at - age) / runAim))
   ctx.save()
-  ctx.setLineDash([7, 9])
-  ctx.lineDashOffset = reduced ? 0 : -time * 60
-  ctx.strokeStyle = '#ffb84a'
-  ctx.globalAlpha = .35 + .45 * lead
-  ctx.lineWidth = 2.5
+  ctx.lineJoin = ctx.lineCap = 'round'
   ctx.beginPath()
-  for (let i = 0; i <= 48; i++) {
-    const p = runPoint(run, i / 48)
+  for (let i = 0; i <= 96; i++) {
+    const p = runPoint(run, i / 96)
     if (i) ctx.lineTo(p.x * horizontal, p.y * vertical)
     else ctx.moveTo(p.x * horizontal, p.y * vertical)
   }
+  // The tinted corridor is the hull's contact diameter. The centerline becomes the narrower burning trail.
+  ctx.strokeStyle = '#ff551c'
+  ctx.globalAlpha = .1 + .09 * lead
+  ctx.lineWidth = 2 * runContact
   ctx.stroke()
+  ctx.globalAlpha = .85 + .15 * lead
+  ctx.strokeStyle = '#34130d'
+  ctx.lineWidth = 6
+  ctx.stroke()
+  ctx.setLineDash([10, 8])
+  ctx.lineDashOffset = reduced ? 0 : -time * 60
+  ctx.strokeStyle = '#ffdf74'
+  ctx.lineWidth = 3
+  ctx.stroke()
+  ctx.setLineDash([])
+  for (const u of [.16, .36, .58, .8]) {
+    const a = runPoint(run, u), b = runPoint(run, u + .01)
+    ctx.save()
+    ctx.translate(a.x * horizontal, a.y * vertical)
+    ctx.rotate(Math.atan2((b.y - a.y) * vertical, (b.x - a.x) * horizontal))
+    ctx.strokeStyle = '#34130d'
+    ctx.lineWidth = 7
+    chevron(ctx, 5, 0, 1, 0, 8)
+    ctx.strokeStyle = '#fff6cf'
+    ctx.lineWidth = 3
+    ctx.stroke()
+    ctx.restore()
+  }
   ctx.restore()
 }
 
@@ -841,7 +867,7 @@ export function rewindOverlay(ctx: CanvasRenderingContext2D, tape: Tape, shots: 
   const pending = !tape.rewinding && tape.t > tapeLength - rewindWarning
   ctx.save()
   if (tape.rewinding) {
-    ctx.fillStyle = '#ff2fe01a'
+    ctx.fillStyle = '#ff2fe010'
     ctx.fillRect(0, 0, width, height)
     ctx.fillStyle = '#ff7df412'
     const roll = reduced ? 0 : 8 - (time * 40) % 8

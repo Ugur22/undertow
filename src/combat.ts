@@ -37,7 +37,7 @@ export const laneWidth = 480 / gateLanes
 export const laneX = (lane: number) => (lane + .5) * laneWidth
 // Kestrel's Afterburner runs: each pass is a fixed path from one perch to the other, laid down as a burning fuse.
 export type Run = { kind: 'stoop' | 'weave' | 'lasso'; at: number; time: number; from: Point; to: Point; via: Point }
-export const runAim = .6
+export const runAim = .8
 export const perchY = 118
 // Wide enough that the middle of the loop is a real refuge from both the hull and the trail.
 export const lassoRadius = 120
@@ -77,6 +77,8 @@ export function runHeading(run: Run, age: number) {
 export const waterline = 260
 export const bandSplit = 470
 export const currentSpeed = 95
+export const alignmentTime = 2
+export const counterWarning = .65
 export const channelWidth = 52
 // An empty `next` announces the rip, which then holds for the rest of the fight.
 export type Tide = { dirs: number[]; prev: number[]; next?: number[]; flip: number; shifted: number; rip: boolean; age: number }
@@ -87,11 +89,10 @@ export const linkRise = .8
 const linkAnchors = [[34, 446], [34, 240, 446], [34, 160, 320, 446]]
 // Echo's tape: he records while armored, then plays it backwards with his core open. A cue's `at` is when its rail fired.
 // `side` is the half of the lake he flies over; it flips with every new tape.
-export type Tape = { side: number; t: number; rewinding: boolean; cues: { at: number; target: Point; gun: number }[] }
+export type Tape = { side: number; t: number; rewinding: boolean; cues: { at: number; target: Point; gun: number; warning: number }[] }
 export const tapeLength = 3.2
 export const rewindRate = .8
 export const rewindWarning = .6
-const cueWarning = .86
 // Gatekeeper always parks over the first open lane; overdrive opens a second one away from him.
 export type TollGate = { open: number[]; next?: number[]; shift: number; warn: number; shifts: number; age: number }
 export type Rail = {
@@ -194,6 +195,7 @@ type Enemy = Point & {
   rage?: number
   level?: number
   nextEscort?: number
+  aligned?: number
   burstLeft?: number
   nextBurst?: number
   burstAim?: number
@@ -233,6 +235,7 @@ export function railPath({ boss, gun, target, countdown, muzzleY, halfWidth, fro
 const approach = 2.4
 const bossWave = { strait: 90, valley: 112, reef: 130, hills: 148, city: 168, lake: 158 } satisfies Record<Stage['terrain'], number>
 export function bossArrival(terrain: Stage['terrain']) { return bossWave[terrain] + approach }
+export const bossIntro = 2.35
 export const gatekeeperArrival = bossArrival('strait')
 export const scrollSpeed = 55
 
@@ -643,6 +646,7 @@ export class Combat {
   uplink?: Uplink
   tape?: Tape
   private playerVx = 0
+  private highTime = 0
   private nextCrackle = 0
   beams: Beam[] = []
   eclipse = { charge: 0, captured: 0, cooldown: 0, rechargeTime: eclipseCooldown }
@@ -686,6 +690,7 @@ export class Combat {
   }
 
   private reward(value: number) { return this.stage ? Math.floor(value / campaignRewardDivisor) : value }
+  private get openingFireRate() { return this.stage?.terrain === 'strait' && this.time < 25 ? .85 : 1 }
   get pickupValue() { return this.stage ? campaignPortraitReward : portraitReward }
   get repairAmount() {
     if (this.hp < 100) return Math.min(packSize, 100 - this.hp)
@@ -751,13 +756,21 @@ export class Combat {
       }
       return false
     })
+    // Forward guns cannot reach a pilot parked above the incoming formations.
+    if (this.stage?.terrain === 'strait' && this.time < gatekeeperArrival - 1.2) {
+      this.highTime = p.y < 160 && !this.well ? this.highTime + dt : 0
+      if (this.highTime >= 3) {
+        this.lob(p.x, 0, p, 1.2)
+        this.highTime = 0
+      }
+    }
     const waves = this.waves
     while (this.wave < waves.length && waves[this.wave].at + approach <= this.time) {
       const { kind, x } = waves[this.wave++]
       const { h, delay } = fleet[kind]
       const hp = kind === 'boss' && this.stage ? this.stage.hp : fleet[kind].hp
       this.enemies.push({ kind, x, y: -h - 28, hp, maxHp: hp, origin: x, age: 0,
-        flash: 0, windup: 0, nextVolley: this.stage && kind === 'scout' ? .98 : delay, volleys: 0 })
+        flash: 0, windup: 0, nextVolley: (this.stage && kind === 'scout' ? .98 : delay) / this.openingFireRate, volleys: 0 })
       if (kind === 'boss') {
         // Later drops would reward stalling a short mission's boss fight.
         if (this.stage) this.nextBonus = bonuses.length
@@ -1255,7 +1268,7 @@ export class Combat {
       const reload = e.kind === 'interceptor' ? 1.15 : e.kind === 'wing' ? 1.25 : e.kind === 'skimmer' ? 1.32
         : e.kind === 'hunter' ? 1.58 : e.kind === 'heli' ? 1.9 : e.kind === 'heavy' ? 1.65 : e.kind === 'turret' ? 1.8
         : Math.max(1.26, 1.7 - this.tier * .09)
-      e.nextVolley = e.volleys + 1 >= count ? Infinity : t + reload
+      e.nextVolley = e.volleys + 1 >= count ? Infinity : t + reload / this.openingFireRate
       if (this.player.y > e.y + 75) {
         const aim = Math.atan2(this.player.x - e.x, this.player.y - e.y)
         if (e.kind === 'interceptor') {
@@ -1392,6 +1405,7 @@ export class Combat {
       const swell = sweep > 0 ? (1 - Math.cos(paced * 1.45)) * 17 : 0
       e.y = -59 + entry * (154 + lunge) + swell
       this.advanceTide(e, dt, level)
+      if (t >= bossIntro) this.advanceCounter(e, dt, level)
     } else if (terrain === 'hills') {
       // Sandstorm: heavy stalking siege platform that leans toward the player's sector.
       const u = paced * .58
@@ -1399,6 +1413,7 @@ export class Combat {
       e.x = clamp(240 + 114 * Math.sin(u + Math.sin(u * 1.7) * .38) + stalk, 96, 384)
       e.y = -59 + entry * (150 + lunge + fury * 34) + Math.sin(t * 1.3) * 8
       this.advanceCitadel(e)
+      if (!enraged && !this.well && t >= 12 && t - dt < 12) this.fireMortar(e, 1.15)
     } else if (terrain === 'lake') {
       const u = paced * .71
       // A rewind ends where its tape began, so he meets the centre there and records the next tape on the other side.
@@ -1453,9 +1468,9 @@ export class Combat {
     }
     tape.t -= dt * rewindRate
     // Echo retraces his own path, so the same gun and target put each rail back on the line it first burned.
-    if (!this.well) tape.cues = tape.cues.filter(({ at, target, gun }) => {
-      if (tape.t > at + cueWarning * rewindRate) return true
-      this.rails.push({ boss: e, target, gun, warning: cueWarning, countdown: cueWarning, tint: 'violet' })
+    if (!this.well) tape.cues = tape.cues.filter(({ at, target, gun, warning }) => {
+      if (tape.t > at + warning * rewindRate) return true
+      this.rails.push({ boss: e, target, gun, warning, countdown: warning, tint: 'violet' })
       return false
     })
     if (tape.t > 0) return
@@ -1567,6 +1582,17 @@ export class Combat {
     return Math.atan2(aim - from.x, y - from.y)
   }
 
+  private advanceCounter(e: Enemy, dt: number, level: number) {
+    const aligned = Math.abs(this.player.x - e.x) < 38 && this.player.y > e.y + 100
+    e.aligned = aligned && !this.well ? (e.aligned ?? 0) + dt : 0
+    if (e.aligned < alignmentTime + counterWarning) return
+    const y = e.y + 55
+    const aim = this.aimThroughTide({ x: e.x, y }, this.player.x, this.player.y, 265, level)
+    this.fan(e.x, y, aim, 3, .16, 265, 'plasma')
+    this.emit('plasma', e)
+    e.aligned = 0
+  }
+
   private advanceTide(e: Enemy, dt: number, level: number) {
     if (e.age < 1.4) return
     const tide = this.tide ??= { dirs: [1], prev: [1], flip: 3.2, shifted: -1, rip: false, age: 0 }
@@ -1617,7 +1643,7 @@ export class Combat {
     const standing = net.links.filter(link => !link.cut)
     if (!standing.length) {
       e.armored = false
-      net.restore = e.age + [9, 8.5, 8][level]
+      net.restore = e.age + [10, 8.5, 8][level]
       this.emit('shatter', e)
       return
     }
@@ -1645,6 +1671,12 @@ export class Combat {
       this.rubble.push({ x: column.x, y: columnRow })
       this.emit('topple', column)
     }
+  }
+
+  private fireMortar(e: Enemy, flight: number) {
+    const lead = { x: this.player.x + this.playerVx * .5, y: this.player.y }
+    this.lob(e.x, e.y + 35, lead, flight)
+    this.emit('plasma', e)
   }
 
   private lob(x: number, y: number, target: Point, flight: number) {
@@ -1796,19 +1828,22 @@ export class Combat {
         break
       }
       case 'lake': {
-        // Only rails that fire before the tape runs out can be recorded.
+        // Leave room to telegraph each reflected strike before Echo reaches its recorded position.
         const tape = this.tape
-        const lag = overdrive ? .35 : 0
-        if (!tape || tape.rewinding || tape.t + cueWarning + lag >= tapeLength) {
+        const cueWarning = overdrive ? 1.01 : .86
+        const lag = overdrive ? .55 : 0
+        const latest = tapeLength - cueWarning * (1 + rewindRate)
+        if (!tape || tape.rewinding || tape.t >= latest) {
           e.nextSpecial = e.age + .15
           break
         }
         for (const [offset, delay] of overdrive ? [[0, 0], [count % 2 ? 88 : -88, lag]] : [[0, 0]]) {
+          if (tape.t + delay >= latest) continue
           rail(offset, cueWarning, delay)
           const { target, gun } = this.rails[this.rails.length - 1]
-          tape.cues.push({ at: tape.t + cueWarning + delay, target, gun })
+          tape.cues.push({ at: tape.t + cueWarning + delay, target, gun, warning: cueWarning })
         }
-        e.nextSpecial = e.age + (overdrive ? 1.7 : 3)
+        e.nextSpecial = e.age + (overdrive ? 1.15 : 3)
         break
       }
       case 'city':
@@ -1896,9 +1931,7 @@ export class Combat {
           this.hostileShot('bullet', e.x + k * 84, y + 6, sweep + k * .62, overdrive ? 206 : 190)
         }
         if (e.volleys % (overdrive ? 1 : enraged ? 2 : 3) === 0) {
-          const lead = { x: this.player.x + this.playerVx * .5, y: this.player.y }
-          this.lob(e.x, y, lead, overdrive ? 1.0 : 1.15)
-          this.emit('plasma', e)
+          this.fireMortar(e, overdrive ? 1 : 1.15)
         }
         return
       }
