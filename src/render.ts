@@ -8,7 +8,8 @@ import { JetAttitude, jetBodyPoint, jetWingPoint, type JetPose } from './jetMoti
 import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
 import {
-  beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperBlast, hyperDuration, plume, railBeam, rotor, shockwave,
+  beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperDuration, nuclearBlast,
+  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff,
 } from './effects'
 
 export const rail = 16
@@ -38,6 +39,19 @@ function mask(kind: Sprite, color: string, terrain?: Stage['terrain']) {
   return image
 }
 
+// Secondary charges walk across the hull before the fuel and magazine go up together.
+const pops = Array.from({ length: 11 }, (_, i) => ({
+  at: .02 + i * .15 + (i % 3) * .03,
+  x: Math.sin(i * 2.7 + 1) * (38 + i % 3 * 27),
+  y: Math.cos(i * 1.9) * 28 - 6,
+  size: 44 + (i % 4) * 12,
+}))
+const coreAt = 1.75
+const wreckDuration = 3.9
+const coreBlasts = [[0, 0, 0, 150], [-72, -6, .06, 118], [74, 4, .1, 122], [-30, 22, .17, 104], [34, -24, .22, 110], [0, 30, .3, 96], [-96, 14, .36, 84], [98, -12, .42, 88]]
+type Shard = { x: number; y: number; vx: number; vy: number; angle: number; spin: number; age: number; life: number; size: number; hot: boolean }
+type Soot = { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; variant: number; tint: string }
+
 type Effect = { x: number; y: number; life: number; duration: number; size: number; label?: string; repair?: boolean; collapse?: boolean }
 const white = '#faffff'
 const cyan = '#65edff'
@@ -51,7 +65,7 @@ export class FlightView {
   private effects: Effect[] = []
   private shake = 0
   private wreck?: { x: number; y: number; age: number; credits: number }
-  get resultDelay() { return this.wreck && !reducedMotion.matches ? 2.2 : .85 }
+  get resultDelay() { return this.wreck && !reducedMotion.matches ? wreckDuration : .85 }
   private muzzle = 0
   private droneFlash = 0
   private damage = 0
@@ -61,6 +75,9 @@ export class FlightView {
   private smoke: { x: number; y: number; vx: number; vy: number; age: number }[] = []
   private lastPuff = 0
   private detonations: { x: number; y: number; age: number; hyper: boolean }[] = []
+  private shards: Shard[] = []
+  private soot: Soot[] = []
+  private sootClock = 0
 
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx
@@ -97,14 +114,7 @@ export class FlightView {
         if (target === 'boss') {
           this.wreck = { ...project({ x, y }), age: 0, credits: value! }
           this.shake = 5
-          this.burst(x, y, 42, .38)
-          if (!reducedMotion.matches) {
-            for (const side of [-1, 1]) {
-              for (let i = 0; i < 5; i++) {
-                this.burst(x + side * (78 - 13 * i), y + 10 * Math.sin(i * 3.8), 25 + i * 4, .45, undefined, .08 * i + (side > 0 ? .18 : .04))
-              }
-            }
-          }
+          if (reducedMotion.matches) this.burst(x, y, 42, .38)
           break
         }
         this.shake = Math.max(this.shake, 2)
@@ -214,16 +224,55 @@ export class FlightView {
     for (const blast of this.detonations) {
       ctx.save()
       ctx.translate(blast.x, blast.y)
-      if (blast.hyper) {
-        hyperBlast(ctx, blast.age)
-        if (blast.age < .2 && blast.age + dt >= .2) this.shake = 10
-      } else shockwave(ctx, blast.age)
+      nuclearBlast(ctx, blast.age, blast.hyper ? 1.4 : 1)
       ctx.restore()
+      // The ground shock arrives a beat after the light.
+      const rumble = blast.hyper ? .26 : .3
+      if (blast.age < rumble && blast.age + dt >= rumble) this.shake = Math.max(this.shake, blast.hyper ? 11 : 7)
       blast.age += dt
     }
     if (this.detonations.length) {
-      this.detonations = this.detonations.filter(b => b.age < (b.hyper ? hyperDuration : 1))
+      this.detonations = this.detonations.filter(b => b.age < (b.hyper ? hyperDuration : nukeDuration))
     }
+  }
+
+  private drawFlash() {
+    let flash = 0
+    for (const blast of this.detonations) flash = Math.max(flash, nukeFlash(blast.age, blast.hyper ? 1.4 : 1))
+    if (flash < .01) return
+    this.ctx.fillStyle = `rgba(255, 249, 234, ${(flash * (reducedMotion.matches ? .3 : 1)).toFixed(3)})`
+    this.ctx.fillRect(0, 0, WIDTH, VIEW)
+  }
+
+  private drogue(open: number, age: number) {
+    const ctx = this.ctx
+    const cy = 22 + 15 * open
+    const r = 12.5 * open * (1 + .05 * Math.sin(age * 37))
+    ctx.strokeStyle = '#d6d0c4aa'
+    ctx.lineWidth = .7
+    ctx.beginPath()
+    for (const side of [-1, -.35, .35, 1]) {
+      ctx.moveTo(0, 21)
+      ctx.lineTo(side * r * .92, cy - r * .3)
+    }
+    ctx.stroke()
+    // Ribbon drogue: alternating orange and white gores around a dark vent.
+    for (let i = 0; i < 10; i++) {
+      ctx.fillStyle = i % 2 ? '#ebe5d8' : '#d55a26'
+      ctx.beginPath()
+      ctx.moveTo(0, cy)
+      ctx.arc(0, cy, r, i * Math.PI / 5, (i + 1) * Math.PI / 5)
+      ctx.fill()
+    }
+    ctx.strokeStyle = '#2b1d1655'
+    ctx.lineWidth = .9
+    ctx.beginPath()
+    ctx.arc(0, cy, r * .62, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.fillStyle = '#21160f'
+    ctx.beginPath()
+    ctx.arc(0, cy, r * .17, 0, Math.PI * 2)
+    ctx.fill()
   }
 
   private drawBomb(bomb: Combat['bomb']) {
@@ -247,26 +296,27 @@ export class FlightView {
       converge(ctx, bomb.age)
       ctx.restore()
     }
-    const heat = Math.max(0, (bomb.age - .38) / .62)
-    const size = 1.06 - bomb.age * .35
+    // Falling away from the camera: the casing shrinks, its shadow closes in, and a
+    // drogue chute snaps open to slow the drop so the jet can clear the blast.
+    const fall = Math.min(1, bomb.age)
+    const size = 1 - .5 * fall ** .85
+    const chute = Math.max(0, Math.min(1, (bomb.age - .2) / .14))
+    const heading = Math.atan2((240 - bomb.origin.x) * horizontal, (bomb.origin.y - bomb.y) * vertical)
     ctx.save()
     ctx.translate(Math.round(x), Math.round(y))
-    this.image('bomb', -12 * size, 25 * size, '#01142888')
-    if (heat > 0) {
-      ctx.globalAlpha = heat
-      glow(ctx, '#ff6516', 0, 0, 70 + heat * 95)
-      ctx.strokeStyle = '#ffdc7e'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.arc(0, 0, 58 - heat * 49, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.globalAlpha = 1
-    }
+    ctx.globalAlpha = .4
+    ctx.save()
+    ctx.translate(-18 * (1 - fall) - 2, 38 * (1 - fall) + 3)
+    ctx.scale(.55 + .2 * fall, .55 + .2 * fall)
+    ctx.rotate(heading)
+    this.image('bomb', 0, 0, '#011428')
+    ctx.restore()
+    ctx.globalAlpha = 1
+    ctx.rotate(heading + Math.sin(bomb.age * 11) * .07 * chute)
     ctx.scale(size, size)
-    ctx.rotate(Math.atan2((240 - bomb.origin.x) * horizontal, (bomb.origin.y - bomb.y) * vertical))
     this.image('bomb', 0, 0)
-    glow(ctx, '#ffb326', 0, -4, 9 + heat * 33)
-    if (heat > .5) glow(ctx, '#fffada', 0, -4, (heat - .5) * 105)
+    if (chute > 0) this.drogue(chute, bomb.age)
+    if (bomb.age > .5 && Math.floor(bomb.age * 12) % 2) glow(ctx, '#ff3020', 0, -4, 9)
     ctx.restore()
   }
 
@@ -327,55 +377,213 @@ export class FlightView {
     ctx.restore()
   }
 
+  private scatter(x: number, y: number, count: number, speed: number, big: boolean) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2
+      const v = speed * (.35 + Math.random() * .65)
+      this.shards.push({
+        x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, angle: a, spin: (Math.random() - .5) * 14,
+        age: 0, life: .7 + Math.random() * (big ? 1.4 : .6), size: (big ? 4 : 2.5) + Math.random() * (big ? 7 : 3), hot: Math.random() < .45,
+      })
+    }
+  }
+
+  private puffSoot(x: number, y: number, size: number, life: number, tint = '#2e2926') {
+    this.soot.push({ x, y, vx: (Math.random() - .5) * 14, vy: scrollSpeed * vertical * .8, age: 0, life, size, variant: this.soot.length, tint })
+  }
+
   private breakup(dt: number, stage?: Stage) {
     const wreck = this.wreck!
-    const { x, y, age } = wreck
-    wreck.age += dt
+    const before = wreck.age
+    const age = wreck.age += dt
     if (reducedMotion.matches) return
     const ctx = this.ctx
+    const pan = (wreck.x - WIDTH / 2) / WIDTH
     const hull = sprite('boss', stage?.terrain)
-    const blast = age - .62
-    if (blast < 0 && wreck.age >= .62) {
-      this.shake = 9
-      sound('breakup', (x - WIDTH / 2) / WIDTH)
-    }
-    ctx.save()
-    ctx.translate(x, y)
-    // Keep the wing roots attached until their respective charges go off.
-    for (const side of [-1, 0, 1]) {
-      if (!side && blast >= 0) continue
-      const t = Math.max(0, age - (side < 0 ? .16 : .3))
-      if (t >= 1.4) continue
-      const width = side ? 58 : 74
-      const left = side < 0 ? 0 : side ? 132 : 58
-      const offset = side * (66 * horizontal + t * 100)
-      ctx.save()
-      ctx.translate(offset, side ? 128 * t ** 2 - t * 23 : age * 28)
-      ctx.rotate(side * t * 2.45)
-      ctx.globalAlpha = Math.min(1, (1.4 - t) * 2)
-      ctx.drawImage(hull, left * spriteScale, 0, width * spriteScale, hull.height,
-        -width * horizontal / 2, -59, width * horizontal, 118)
-      if (side && t > 0) {
-        glow(ctx, '#ff5d13', -side * 31, 0, 54)
-        ctx.drawImage(fireball((t * 1.8) % 1), -side * 31 - 25, -25, 50, 50)
+    const char = mask('boss', '#150b07', stage?.terrain)
+    // Losing lift: the hull sinks, yaws and shrinks toward the ground until the core goes.
+    const sink = Math.min(age, coreAt)
+    const hx = wreck.x + Math.sin(sink * 1.4) * 7
+    const hy = wreck.y + sink * 16 + sink * sink * 5
+    const yaw = Math.sin(sink * 2.1) * .03 + sink * .05
+    const shrink = 1 - sink * .07
+    const onHull = (px: number, py: number) => ({
+      x: hx + (px * Math.cos(yaw) - py * Math.sin(yaw)) * shrink,
+      y: hy + (px * Math.sin(yaw) + py * Math.cos(yaw)) * shrink,
+    })
+    const t = age - coreAt
+    const piece = (side: number) => {
+      const k = Math.max(0, t)
+      return {
+        x: hx + side * (66 * horizontal * shrink + k * 62),
+        y: hy + k * (34 + side * side * 18) + k * k * 10,
+        angle: yaw + side * k * 1.3 + (side ? 0 : k * .35),
+        scale: shrink * (1 - .5 * Math.min(1, k / 1.8)),
+        alpha: Math.max(0, Math.min(1, (2 - k) * 1.6)),
       }
-      ctx.restore()
     }
-    if (blast < 0) glow(ctx, '#ffab46', 0, 12, 30 + 340 * age ** 2)
-    else if (blast < 1) {
-      ctx.translate(0, 18)
-      shockwave(ctx, blast)
-      for (let i = 0; i < 46; i++) {
+
+    for (const pop of pops) {
+      if (before >= pop.at || age < pop.at) continue
+      const p = onHull(pop.x, pop.y)
+      if (pop !== pops[0]) sound('explode', pan + pop.x / 600, true)
+      this.shake = Math.max(this.shake, 3 + pop.size / 22)
+      this.scatter(p.x, p.y, 6, 130, false)
+      this.puffSoot(p.x, p.y, pop.size * 1.3, 1.4, '#35302c')
+    }
+    if (before < coreAt && age >= coreAt) {
+      this.shake = 12
+      sound('breakup', pan)
+      sound('bomb', pan)
+      this.scatter(hx, hy, 34, 280, true)
+      for (let i = 0; i < 12; i++) {
         const a = i * 2.4
-        const r = (90 + (i * 43) % 230) * blast
-        ctx.globalAlpha = 1 - blast
-        const dx = Math.cos(a) * r, dy = Math.sin(a) * r + 112 * blast ** 2
-        ctx.fillStyle = i % 2 ? '#f09841' : '#ffe5ae'
-        ctx.fillRect(dx, dy, 3, 2)
-        if (!(i % 3)) glow(ctx, '#ff6817', dx, dy, 13)
+        this.puffSoot(hx + Math.cos(a) * 50, hy + Math.sin(a) * 30, 90 + i % 3 * 26, 2.2, i % 2 ? '#3a332e' : '#292422')
+      }
+    }
+    // Burning hull and pieces leave a smoke trail that the ground scroll carries away.
+    this.sootClock += dt
+    while (this.sootClock > .045) {
+      this.sootClock -= .045
+      if (age < coreAt) {
+        for (const pop of pops) {
+          if (age < pop.at + .1) continue
+          const p = onHull(pop.x, pop.y)
+          if (Math.random() < .55) this.puffSoot(p.x, p.y, 20 + pop.size * .35, .9 + Math.random() * .5)
+        }
+      } else if (t < 1.9) {
+        for (const side of [-1, 0, 1]) {
+          const p = piece(side)
+          this.puffSoot(p.x, p.y, 26 * p.scale + 14, 1.1)
+        }
+      }
+    }
+    for (const s of this.soot) {
+      s.age += dt
+      s.x += s.vx * dt
+      s.y += s.vy * dt
+    }
+    this.soot = this.soot.filter(s => s.age < s.life)
+    for (const s of this.soot) {
+      const k = s.age / s.life
+      ctx.globalAlpha = .62 * (1 - k) * Math.min(1, s.age * 8)
+      const size = s.size * (.6 + k * 1.3)
+      ctx.drawImage(smokePuff(s.variant, s.tint), s.x - size / 2, s.y - size / 2, size, size)
+    }
+    ctx.globalAlpha = 1
+
+    const width = hull.width / spriteScale
+    if (age < coreAt) {
+      ctx.save()
+      ctx.translate(hx, hy)
+      ctx.rotate(yaw)
+      ctx.scale(shrink, shrink)
+      ctx.drawImage(hull, -width * horizontal / 2, -59, width * horizontal, 118)
+      ctx.globalAlpha = Math.min(.62, age / coreAt * .7)
+      ctx.drawImage(char, -width * horizontal / 2, -59, width * horizontal, 118)
+      ctx.restore()
+    } else {
+      // Wings shear off at the roots and tumble down away from the camera.
+      for (const side of [-1, 0, 1]) {
+        const p = piece(side)
+        if (!p.alpha) continue
+        const span = side ? 58 : 74
+        const left = side < 0 ? 0 : side ? 132 : 58
+        ctx.save()
+        ctx.translate(p.x, p.y)
+        ctx.rotate(p.angle)
+        ctx.scale(p.scale, p.scale)
+        ctx.globalAlpha = p.alpha
+        const dx = -span * horizontal / 2
+        ctx.drawImage(hull, left * spriteScale, 0, span * spriteScale, hull.height, dx, -59, span * horizontal, 118)
+        ctx.globalAlpha = p.alpha * .78
+        ctx.drawImage(char, left * spriteScale, 0, span * spriteScale, char.height, dx, -59, span * horizontal, 118)
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.globalAlpha = p.alpha * (.6 + .4 * Math.sin(age * 23 + side * 2) ** 2) * Math.max(0, 1 - t / 1.6)
+        glow(ctx, '#ff5a12', -side * span * .45, 0, 46)
+        ctx.restore()
+      }
+    }
+
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    // Fires still burning where charges went off.
+    if (age < coreAt) {
+      for (const pop of pops) {
+        if (age < pop.at) continue
+        const p = onHull(pop.x, pop.y)
+        ctx.globalAlpha = .45 + .4 * Math.sin(age * 19 + pop.x) ** 2
+        glow(ctx, '#ff5d14', p.x, p.y, 22 + pop.size * .3)
+      }
+      const build = Math.max(0, (age - coreAt + .3) / .3)
+      if (build > 0) {
+        ctx.globalAlpha = build
+        glow(ctx, '#ffd28a', hx, hy, 80 + 160 * build)
       }
     }
     ctx.restore()
+    ctx.save()
+    for (const pop of pops) {
+      const k = (age - pop.at) / .75
+      if (k < 0 || k >= 1) continue
+      const p = onHull(pop.x, pop.y)
+      if (k < .12) {
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.globalAlpha = 1 - k / .12
+        glow(ctx, '#fff4d0', p.x, p.y, pop.size * 2.2)
+        ctx.globalCompositeOperation = 'source-over'
+      }
+      const size = pop.size * (.8 + .7 * k)
+      ctx.globalAlpha = Math.min(1, (1 - k) * 2.5)
+      ctx.drawImage(fireball(k * .55), p.x - size / 2, p.y - size / 2, size, size)
+    }
+    if (t >= 0) {
+      const ring = t / .9
+      if (ring < 1) {
+        ctx.globalAlpha = (1 - ring) ** 1.5
+        ctx.strokeStyle = '#eef4f8'
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.arc(hx, hy, 30 + 300 * (1 - (1 - ring) ** 2.2), 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      for (const [dx, dy, delay, size] of coreBlasts) {
+        const k = (t - delay) / 1.05
+        if (k < 0 || k >= 1) continue
+        const s = size * (.7 + .8 * k)
+        ctx.globalAlpha = Math.min(1, (1 - k) * 1.6)
+        ctx.drawImage(fireball(k * .55), hx + dx - s / 2, hy + dy - s / 2 - k * 14, s, s)
+      }
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.globalAlpha = Math.exp(-t * 4.5)
+      glow(ctx, '#fff6dc', hx, hy, 420)
+    }
+    ctx.restore()
+
+    // Torn plating and burning fragments, shrinking as they fall away.
+    for (const s of this.shards) {
+      s.age += dt
+      s.x += s.vx * dt
+      s.y += s.vy * dt + scrollSpeed * vertical * .5 * dt
+      s.vx *= Math.exp(-1.6 * dt)
+      s.vy *= Math.exp(-1.6 * dt)
+      s.angle += s.spin * dt
+    }
+    this.shards = this.shards.filter(s => s.age < s.life)
+    for (const s of this.shards) {
+      const k = s.age / s.life
+      const size = s.size * (1 - k * .7)
+      ctx.save()
+      ctx.translate(s.x, s.y)
+      ctx.rotate(s.angle)
+      ctx.globalAlpha = Math.min(1, (1 - k) * 3)
+      if (s.hot) glow(ctx, '#ff7a24', 0, 0, size * 3.4)
+      ctx.fillStyle = s.hot ? '#ffb14a' : '#2c2b2f'
+      ctx.fillRect(-size / 2, -size / 4, size, size / 2)
+      ctx.restore()
+      if (s.hot && Math.random() < dt * 14) this.puffSoot(s.x, s.y, 9 + size * 2, .6, '#3c3632')
+    }
+    ctx.globalAlpha = 1
   }
 
   private updateWingTrails(pose: JetPose, player: { x: number; y: number }, alive: boolean, dt: number) {
@@ -746,6 +954,7 @@ export class FlightView {
       this.pickupNotice.life -= dt
       if (this.pickupNotice.life <= 0) this.pickupNotice = undefined
     }
+    this.drawFlash()
     this.hud(game, landmark)
     ctx.restore()
   }
@@ -836,7 +1045,7 @@ export class FlightView {
       ctx.fillStyle = '#020912'
       ctx.fillRect(0, 0, WIDTH, bar)
       ctx.fillRect(0, VIEW - bar, WIDTH, bar)
-      if (t > 1.08 || reducedMotion.matches) {
+      if (t > coreAt + .55 || reducedMotion.matches) {
         ctx.fillStyle = '#071428ed'
         ctx.fillRect(0, 195, WIDTH, 66)
         this.text((game.stage?.boss ?? 'Dreadnought').toUpperCase() + ' DOWN', 300, 225, white, 23)

@@ -23,7 +23,7 @@ export const stages = [
     briefing: 'Nightfall combines guided salvos with three rail strikes. Save a bomb for the second phase.' },
   { place: 'Van', region: 'Lake Van · Türkiye', terrain: 'lake', boss: 'Echo', hp: 1280, bonus: 700, special: 'Echo rails',
     objective: 'Echo has a copy of the stolen codes. Intercept him above the lake before he can rebuild the squadron.',
-    report: 'One jet on radar, one pilot. Istanbul cleared you for landing. I changed the codes. You bring the tea.',
+    report: 'Echo is down and the last copy of the codes went with him. That was the final mission: the whole route is clear. Replay any mission or fly arcade whenever you like.',
     briefing: 'Echo fires through the middle, then closes in from both wings. Dodge the first beam and cut back inside.' },
 ] as const
 export type Stage = typeof stages[number]

@@ -396,36 +396,6 @@ export function plume(ctx: CanvasRenderingContext2D, x: number, y: number, lengt
   ctx.fillRect(x - 1, y, 2, Math.ceil(length * .51))
 }
 
-export function shockwave(ctx: CanvasRenderingContext2D, progress: number) {
-  const radius = 520 * (1 - (1 - progress) ** 3)
-  ctx.save()
-  ctx.globalAlpha = (1 - progress) ** 2
-  glow(ctx, '#fff0b4', 0, 0, 360 + radius)
-  for (const [scale, width, tint] of [[1, 2, '#fff6db'], [.98, 14, '#ffc05480'], [.91, 4, '#ff782950']] as const) {
-    ctx.strokeStyle = tint
-    ctx.lineWidth = width
-    ctx.beginPath()
-    ctx.arc(0, 0, radius * scale, 0, Math.PI * 2)
-    ctx.stroke()
-  }
-  // Stagger the outer lobes so the fire front rolls out from a hot core.
-  for (let i = 0; i < 13; i++) {
-    const age = (progress - (i % 4) * .046) * 1.18
-    if (age < 0 || age >= 1) continue
-    const angle = i * 2.4
-    const distance = Math.sqrt(age) * (i === 0 ? 0 : 53 + i * 4)
-    const size = i === 0 ? 180 : 83 + i % 3 * 18
-    const x = Math.cos(angle) * distance
-    const y = Math.sin(angle) * distance * .8 - age * 32
-    ctx.globalAlpha = Math.min(1, (1 - age) * 2)
-    ctx.drawImage(fireball(age), x - size / 2, y - size / 2, size, size)
-  }
-  ctx.globalAlpha = Math.max(0, 1 - progress * 2)
-  glow(ctx, '#ffffed', 0, 0, 160)
-  glow(ctx, '#fff2bf', 0, 0, 560, 28)
-  ctx.restore()
-}
-
 export function converge(ctx: CanvasRenderingContext2D, age: number) {
   const closing = Math.max(0, 1 - age)
   const radius = 16 + 97 * Math.min(1, closing * 2)
@@ -446,73 +416,126 @@ export function converge(ctx: CanvasRenderingContext2D, age: number) {
   glow(ctx, '#ff721c', 0, 0, 160, 38)
 }
 
-export const hyperDuration = 1.85
+const puffs = new Map<string, HTMLCanvasElement>()
+// Lumpy, top-lit smoke blob, baked once per tint so a cloud is only drawImage calls.
+export function smokePuff(variant: number, tint: string) {
+  const key = (variant % 4) + tint
+  let puff = puffs.get(key)
+  if (puff) return puff
+  const v = variant % 4
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(tint.slice(i, i + 2), 16))
+  puff = document.createElement('canvas')
+  puff.width = puff.height = 64
+  const ctx = puff.getContext('2d')!
+  const image = ctx.createImageData(64, 64)
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const dx = x - 32, dy = y - 32
+      const angle = Math.atan2(dy, dx)
+      const lumps = Math.sin(angle * 5 + v * 1.9) * .07 + Math.sin(angle * 9 - v * 2.7) * .04
+      const grain = Math.sin(x * .23 + v * 3.1) * Math.cos(y * .21 - v) * .05 + Math.sin((x - y) * .13 + v) * .03
+      const d = Math.hypot(dx, dy) / 30 + lumps + grain
+      if (d >= 1) continue
+      const light = .68 + .32 * Math.max(-1, Math.min(1, (-dx - dy) / 40)) + grain
+      const alpha = Math.min(1, (1 - d) * 2.2) ** 1.3
+      image.data.set([r * light, g * light, b * light, alpha * 255], (y * 64 + x) * 4)
+    }
+  }
+  ctx.putImageData(image, 0, 0)
+  puffs.set(key, puff)
+  return puff
+}
 
-export function hyperBlast(ctx: CanvasRenderingContext2D, age: number) {
+function puffAt(ctx: CanvasRenderingContext2D, variant: number, tint: string, x: number, y: number, size: number) {
+  ctx.drawImage(smokePuff(variant, tint), x - size / 2, y - size / 2, size, size)
+}
+
+const mix = (a: number[], b: number[], t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t))
+const hex = (c: number[]) => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('')
+// Blackbody-ish cooling: white → yellow → orange → deep red → soot.
+const heatRamp = [[255, 255, 246], [255, 228, 140], [255, 150, 50], [196, 62, 22], [70, 34, 28]]
+function heatColor(t: number) {
+  const s = Math.max(0, Math.min(.999, t)) * (heatRamp.length - 1)
+  return hex(mix(heatRamp[Math.floor(s)], heatRamp[Math.floor(s) + 1], s % 1))
+}
+
+export const nukeDuration = 2.8
+export const hyperDuration = 3.3
+
+// Seen from above: flash, a fireball that cools as it grows, a pressure ring racing
+// across the ground, a dust skirt behind it, and the mushroom cap rolling outward.
+export function nuclearBlast(ctx: CanvasRenderingContext2D, age: number, scale: number) {
+  const duration = scale > 1 ? hyperDuration : nukeDuration
+  const fade = Math.min(1, (duration - age) / (duration * .38))
+  if (fade <= 0) return
   ctx.save()
-  const t = age / hyperDuration
-  const lift = 1 - (1 - t) ** 2
-  const tail = Math.min(1, (1 - t) * 2.4)
-  const tau = 2 * Math.PI
-  // The second pressure front overtakes the fire, leaving the center readable.
-  for (const delay of [0, .2]) {
-    const p = (age - delay) / .95
-    if (p < 0 || p >= 1) continue
-    const radius = 540 * (1 - (1 - p) ** 2)
-    ctx.globalAlpha = (1 - p) ** 2
-    for (const [width, color] of [[35, '#ff632230'], [12, '#ffc24c99'], [3, '#fffbd6']] as const) {
+  // Dust skirt kicked up by the blast wave.
+  for (let i = 0; i < 44; i++) {
+    const a = i * 2.4 + scale
+    const reach = scale * (40 + (110 + i % 5 * 22) * (1 - Math.exp(-age * (1.6 + i % 3 * .3))))
+    const size = scale * (60 + i % 4 * 18 + age * 30)
+    ctx.globalAlpha = fade * Math.min(1, age * 3) * .42
+    puffAt(ctx, i, i % 3 ? '#8c7a66' : '#a89782', Math.cos(a) * reach, Math.sin(a) * reach * .92, size)
+  }
+  for (const delay of scale > 1 ? [0, .24] : [0]) {
+    const p = (age - delay) / 1.15
+    if (p <= 0 || p >= 1) continue
+    const radius = scale * 470 * (1 - (1 - p) ** 2.4)
+    ctx.globalAlpha = (1 - p) ** 1.6
+    for (const [width, color, inset] of [[26, '#d8e4ea30', 14], [5, '#eef6ffb0', 0], [9, '#2a221c40', -10]] as const) {
       ctx.lineWidth = width
       ctx.strokeStyle = color
       ctx.beginPath()
-      ctx.ellipse(0, 0, radius, radius * (delay ? .72 : 1), 0, 0, tau)
+      ctx.arc(0, 0, Math.max(1, radius + inset), 0, tau)
       ctx.stroke()
     }
   }
-  ctx.globalAlpha = tail
-  glow(ctx, '#fb4810', 0, -72 * lift, 570, 410)
-  // Curl the hot crown up and out, with a narrower column trailing underneath.
-  for (let i = 0; i < 46; i++) {
-    const p = (age - (i % 7) * .046) / (1.05 + (i % 5) * .12)
-    if (p < 0 || p >= 1) continue
-    const angle = i * 2.4
-    const crown = i < 34
-    const spread = Math.sqrt(p) * (crown ? 105 + i % 4 * 19 : 38)
-    const x = Math.cos(angle) * spread
-    const y = Math.sin(angle) * spread * .39 - lift * (crown ? 89 : (i % 6) * 13)
-    const size = (crown ? 140 : 72) + i % 5 * 14
-    ctx.globalAlpha = Math.min(1, (1 - p) * 2.8) * tail
-    ctx.drawImage(fireball(p * .9), x - size / 2, y - size / 2, size, size)
-  }
-  ctx.globalCompositeOperation = 'lighter'
-  ctx.globalAlpha = tail * (1 - t)
-  glow(ctx, '#ff741b', 0, -72 * lift, 405, 184)
-  glow(ctx, '#ffb434', 0, -36 * lift, 120, 214)
-  ctx.strokeStyle = '#ffcb72'
-  ctx.lineWidth = 2
+  // Incandescent fireball: grows fast, then cools and darkens under the smoke.
+  const cool = Math.min(1, age / 2.2)
+  const fireR = scale * (34 + 62 * (1 - Math.exp(-age * 6)))
+  ctx.globalAlpha = fade * (1 - cool * .4)
+  const ball = ctx.createRadialGradient(0, 0, 0, 0, 0, fireR)
+  ball.addColorStop(0, heatColor(cool * .7))
+  ball.addColorStop(.55, heatColor(.18 + cool * .65))
+  ball.addColorStop(1, heatColor(.5 + cool * .5) + '00')
+  ctx.fillStyle = ball
   ctx.beginPath()
-  ctx.ellipse(0, 0, 177 * lift, 36 * lift, 0, 0, tau)
-  ctx.stroke()
-  glow(ctx, '#ffad3d', 0, 0, 460, 52)
-  const flash = Math.exp(-age * 6) + Math.exp(-Math.abs(age - .22) * 10)
-  ctx.globalAlpha = Math.min(1, flash)
-  glow(ctx, '#fff5cd', 0, 0, 960, 27)
-  glow(ctx, '#fff8d0', 0, 0, 290)
-  for (let i = 0; i < 82; i++) {
-    const p = (age - (i % 5) * .055) / (.75 + (i % 7) * .13)
-    if (p < 0 || p >= 1) continue
-    const a = i * 2.4
-    const distance = (1 - (1 - p) ** 3) * (125 + i % 11 * 24)
-    const dx = Math.cos(a), dy = Math.sin(a)
-    const x = dx * distance, y = dy * distance * .78 + p * p * 96
-    const streak = 25 * (1 - p) ** 3
-    ctx.globalAlpha = (1 - p) * tail
-    ctx.strokeStyle = '#ffd276'
-    ctx.lineWidth = 1 + i % 3 * .55
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x - dx * streak, y - dy * streak - p * 5)
-    ctx.stroke()
-    glow(ctx, '#ff8129', x, y, 13)
+  ctx.arc(0, 0, fireR, 0, tau)
+  ctx.fill()
+  // Mushroom cap from above: a toroid of soot that keeps rolling outward.
+  const capR = scale * (24 + 62 * (1 - Math.exp(-age * 2.1)))
+  const capGrow = Math.min(1, Math.max(0, age - .3) * 1.6)
+  for (let ring = 0; ring < 2; ring++) {
+    const count = ring ? 9 : 16
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * tau + age * (ring ? -.22 : .16) + ring
+      const roll = Math.sin(age * 2.3 + i * 1.7) * 6 * scale
+      const r = (ring ? capR * .42 : capR) + roll
+      const size = scale * (ring ? 74 : 64 + i % 3 * 14) * (.4 + .6 * capGrow) * (1 + age * .16)
+      const x = Math.cos(a) * r, y = Math.sin(a) * r
+      ctx.globalAlpha = fade * capGrow * .85
+      puffAt(ctx, i + ring, ring ? '#5d4e44' : i % 2 ? '#6d5f55' : '#7d7064', x, y, size)
+    }
   }
+  // Fire still burning inside the cloud, showing through gaps.
+  ctx.globalCompositeOperation = 'lighter'
+  const ember = Math.max(0, 1 - age / 2.4)
+  for (let i = 0; i < 12; i++) {
+    const a = i * 2.4 + age * .3
+    const r = capR * (.25 + (i % 4) * .2)
+    ctx.globalAlpha = ember * fade * (.55 + .45 * Math.sin(age * 9 + i * 2.1) ** 2)
+    glow(ctx, i % 3 ? '#ff6a1c' : '#ffb347', Math.cos(a) * r, Math.sin(a) * r, scale * (44 + i % 3 * 18))
+  }
+  // Hot core light spilling up through the stem.
+  ctx.globalAlpha = fade * Math.max(0, 1 - age / 2) * .8
+  glow(ctx, '#ffc66a', 0, 0, scale * 120)
+  ctx.globalAlpha = Math.exp(-age * 5) * fade
+  glow(ctx, '#fffbea', 0, 0, scale * 260)
   ctx.restore()
+}
+
+// Full-screen white-out: blinding at release, gone within half a second.
+export function nukeFlash(age: number, scale: number) {
+  if (age < 0) return 0
+  return Math.min(.92, scale * .82) * (age < .04 ? 1 : Math.exp(-(age - .04) * 7))
 }

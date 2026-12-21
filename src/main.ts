@@ -726,7 +726,7 @@ function result() {
     const unlocked = slots.filter(name => equipment[name].unlock === pilot.cleared && !pilot.owned.includes(name))
     if (unlocked.length) rows([['Now for sale', unlocked.map(name => equipment[name].name).join(' · ')]])
     if (!complete) rows([['Next mission', stages[pilot.cleared].place]])
-    else rows([['Route complete', 'All missions cleared']])
+    else rows([['Route complete', 'All missions cleared'], ['Free flight', 'Replay any mission or fly arcade']])
   }
   if (game.stage) {
     const ready = slots.filter(name => !pilot.owned.includes(name) && !requiredMission(pilot, run, name)
@@ -1101,7 +1101,7 @@ if (import.meta.env.DEV && location.search === '?radio') {
     ['vatan', 'vatan · Van Briefing', 'Final mission briefing'],
     ['ammo', 'ammo · Extra Nuke Bought', 'Shop reply from the second nuke on'],
     ['brief1', 'brief1 · Istanbul Briefing (210 Hz)', 'Mission 1 briefing · dark 2.15 kHz comms LPF'],
-    ['win6', 'win6 · Return to Istanbul', 'Leveled dual-register finale debrief'],
+    ['win6', 'win6 · Campaign finale', 'Leveled dual-register finale debrief'],
   ]
   let current: Line = 'win1'
   function openRadioPreview(autoPlay = false) {

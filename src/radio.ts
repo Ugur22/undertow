@@ -42,7 +42,7 @@ const dialogue = {
   win2: [[0, 'İşte bu!'], [1, 'Konvoy radarda.'], [2.38, 'Bir kargo uçağı Antalya’ya kaçıyor.'], [4.86, 'Üstelik bizim adımızı kullanıyor!']],
   win3: [[0, 'İkinci uçağın içi boşmuş evladım.']],
   win4: [[0, 'Sinyalin kaynağını bulduk.'], [1.64, 'Dubai!'], [2.5, 'Bizim adımıza koca bir filo kaldıracaklar.'], [5.02, 'Buna izin verme.']],
-  win6: [[0, 'Başardın aslanım!'], [1.3, 'İstanbul seni bekliyor.'], [2.89, 'Şifreleri değiştirdim.'], [4.36, 'Bu sefer çayı sen getir.']],
+  win6: [[0, 'Başardın aslanım!'], [1.34, 'Şifreleri değiştirdim.'], [2.81, 'Bu sefer çayı sen getir.']],
   loss1: [[0, 'Uçak gitti ama sen sağsın.'], [3.23, 'Canın sağ olsun evladım.']],
   loss2: [[0, 'Hani bu sefer çizik bile olmayacaktı?'], [2.87, 'Haydi, bir daha!']],
   loss3: [[0, 'Başını dik tut aslanım.'], [1.6, 'Daha işimiz bitmedi.']],
