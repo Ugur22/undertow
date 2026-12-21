@@ -1,5 +1,6 @@
 import { bossArrival, scrollSpeed, vertical, viewHeight, viewWidth } from '../combat'
 import type { Stage } from '../campaign'
+import { loadCappadocia } from './cappadocia'
 import { drawLandscape } from '../ocean'
 
 export function preview(stage: Stage) {
@@ -62,4 +63,5 @@ export function preview(stage: Stage) {
     draw()
   }
   draw()
+  if (stage.terrain === 'valley') void loadCappadocia().then(draw)
 }

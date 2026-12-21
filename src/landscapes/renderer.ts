@@ -10,7 +10,7 @@ export interface Surface {
 
 export interface Route {
   paint(ctx: CanvasRenderingContext2D, top: number, lights: Surface['lights']): void
-  animate?(ctx: CanvasRenderingContext2D, time: number): void
+  animate?(ctx: CanvasRenderingContext2D, time: number, scroll: number): void
   label(scroll: number): string | undefined
 }
 
