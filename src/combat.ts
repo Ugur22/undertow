@@ -128,6 +128,11 @@ export function railPath({ boss, gun, target, countdown, muzzleY, halfWidth }: R
   return { x, y, ux, uy, length }
 }
 
+const approach = 2.4
+const gatekeeperWave = 90
+export const gatekeeperArrival = gatekeeperWave + approach
+export const scrollSpeed = 55
+
 function mission(stage?: Stage) {
   const waves: { at: number; kind: Kind; x: number }[] = []
   function line(at: number, kind: Kind, xs: number[], interval = 0) {
@@ -157,7 +162,7 @@ function mission(stage?: Stage) {
   if (stage) {
     switch (stage.terrain) {
       case 'strait':
-        // Act I: Bosphorus Patrol & Maiden's Tower (0–28s)
+        // Act I: Historic peninsula (0–28s)
         arrow(0, 240)
         echelon(3.6, 'scout', 80, 75, 5, .36)
         line(6.8, 'interceptor', [395])
@@ -180,7 +185,7 @@ function mission(stage?: Stage) {
         escort(54.5, 'heli', 320, 'wing', 80, .4)
         line(57.5, 'interceptor', [240, 90, 390], .5)
 
-        // Act III: Bridge Narrows Approach (60–84s)
+        // Act III: Asian coastline (60–84s)
         pincer(60.5, 'wing', 75, 175, .42)
         escort(64, 'heavy', 165, 'heli', 95, .48)
         arrow(68, 300)
@@ -189,7 +194,7 @@ function mission(stage?: Stage) {
         line(77.8, 'heavy', [150, 330], .7)
         line(81.2, 'interceptor', [385, 95, 240], .5)
         pincer(84, 'wing', 85, 180, .4)
-        line(90, 'boss', [240])
+        line(gatekeeperWave, 'boss', [240])
         break
 
       case 'valley':
@@ -469,7 +474,6 @@ function mission(stage?: Stage) {
   line(176, 'boss', [240])
   return waves.sort((a, b) => a.at - b.at)
 }
-const approach = 2.4
 
 type Bonus = Point & { at: number; kind: 'credit' | 'life' }
 const arcadeBonuses: Bonus[] = [
@@ -593,7 +597,7 @@ export class Combat {
     this.events.length = 0
     if (this.status !== 'playing') return
     this.time += dt
-    this.scroll = this.time * 55
+    this.scroll = this.time * scrollSpeed
     this.invincible = Math.max(0, this.invincible - dt)
     const p = this.player
     const previousX = p.x
@@ -1036,7 +1040,7 @@ export class Combat {
         e.x = origin + side * Math.sin(t * 1.6) * 48
         break
       case 'turret':
-        e.y += dt * 55
+        e.y += dt * scrollSpeed
         break
       case 'boss':
         this.advanceBoss(e)

@@ -1,3 +1,6 @@
+import { sectionCache, sectionHeight, type Surface, type Route } from './landscapes/renderer'
+import { istanbulArt } from './landscapes/istanbulArt'
+import { marineArt, primitives, seeded } from './landscapes/drawing'
 import { cityArt } from './cityscapes'
 import type { Stage } from './campaign'
 import { viewWidth as WIDTH, viewHeight as VIEW } from './combat'
@@ -10,18 +13,22 @@ interface Point {
 }
 
 type Terrain = Stage['terrain'] | 'port'
-interface Landscape {
+interface Landscape extends Surface {
   terrain: Terrain
-  map: HTMLCanvasElement
   sites: { start: number; name: string }[]
-  lights: Point[]
-  ripples: Point[]
 }
 
 let landscape: Landscape | undefined
 
-function paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: () => number, ripples: Point[]) {
-  // Sample a cylindrical noise field so even the longest swells wrap at the seam.
+function* paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: () => number, ripples: Point[], top?: number) {
+  // Legacy maps wrap. For routes, hash the absolute lattice row so adjacent
+  // sections share samples without ever restarting the water at a boundary.
+  const height = ctx.canvas.height
+  function row(j: number, mask: number) {
+    if (top === undefined) return (j & mask) << 8
+    const hash = Math.imul(j ^ (j >>> 16), 0x45d9f3b)
+    return (Math.imul(hash ^ (hash >>> 16), 0x45d9f3b) >>> 24) << 8
+  }
   const field = Float32Array.from({ length: 256 * 256 }, random)
   function noise(x: number, y: number, wavelength: number) {
     const mask = Math.min(256, HEIGHT / wavelength) - 1
@@ -30,15 +37,18 @@ function paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: ()
     const j = Math.floor(y)
     const u = x - i
     const v = y - j
-    const a = (j & mask) << 8
-    const b = ((j + 1) & mask) << 8
+    const a = row(j, mask)
+    const b = row(j + 1, mask)
     const l = i & 255
     const r = (i + 1) & 255
     return (field[a + l] * (1 - u) + field[a + r] * u) * (1 - v)
       + (field[b + l] * (1 - u) + field[b + r] * u) * v
   }
 
-  const colors = terrain === 'city' ? [
+  const colors = terrain === 'strait' ? [
+    0x04516a, 0x025f76, 0x016f84, 0x037f90, 0x048e9a, 0x059ca5,
+    0x10aaae, 0x25b6b4, 0x41c3bc, 0x67d2c6, 0x8de1d6, 0xb3f1e0,
+  ] : terrain === 'city' ? [
     0x080f23, 0x0b132b, 0x0e1934, 0x12213e, 0x142747, 0x193152,
     0x1e385f, 0x224165, 0x284977, 0x2d5787, 0x316999, 0x4583a4,
   ] : terrain === 'lake' ? [
@@ -51,13 +61,15 @@ function paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: ()
     0x062941, 0x063048, 0x06374f, 0x073f55, 0x06465c, 0x064e62,
     0x06576a, 0x076073, 0x096c7a, 0x107b83, 0x158b8d, 0x299e98,
   ]
-  const pixels = ctx.createImageData(WIDTH, HEIGHT)
+  const pixels = ctx.createImageData(WIDTH, height)
   const data = pixels.data
   const sand = terrain === 'valley'
     ? [0x493237, 0x57403e, 0x674b45, 0x73554b, 0x805f50, 0x906c55, 0xa68065, 0xbd9370, 0xcda783]
     : [0x473b40, 0x514249, 0x5f4e4c, 0x72594e, 0x816659, 0x92755e, 0x9e8369, 0xb79c79, 0xcab28e]
   let k = 0
-  for (let y = 0; y < HEIGHT; y++) {
+  for (let local = 0; local < height; local++) {
+    if (top !== undefined && local && local % 32 === 0) yield
+    const y = top === undefined ? local : top - local
     for (let x = 0; x < WIDTH; x++) {
       const coast = Math.max(0, 1 - Math.min(x, WIDTH - x) / 150)
       const current = noise(x / 68, y, 96)
@@ -78,7 +90,7 @@ function paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: ()
       const sea = noise(x / 120 + shoal * .6, y + current * 77, 192)
       const ripple = noise(x / 4 + chop * 2, y + shoal * 14, 1.5)
       const glint = Math.max(0, ripple + chop * .5 - 1.03)
-      if (x > 132 && x < WIDTH - 132 && glint > .27 && random() < .08) ripples.push({ x, y })
+      if (x > 132 && x < WIDTH - 132 && glint > .27 && random() < .08) ripples.push({ x, y: local })
       const dither = ((x + y) & 1) * .2 + ripple * .65 + glint * 8
       const shade = sea * 3.6 + shoal * 1.8 + chop * 1.1 + dither
         + coast * (current * 5 + shoal * 3) - .8
@@ -162,11 +174,7 @@ function paintGround(terrain: Terrain, ctx: CanvasRenderingContext2D, random: ()
 }
 
 function buildLandscape(terrain: Terrain): Landscape {
-  let seed = 8723
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
+  const random = seeded(8723)
   const int = (max: number) => Math.floor(random() * max)
   const map = document.createElement('canvas')
   map.width = WIDTH
@@ -183,26 +191,11 @@ function buildLandscape(terrain: Terrain): Landscape {
   const gold = '#e6a959'
   const shadow = '#04172e9c'
 
-  function box(x: number, y: number, w: number, h: number, color: string) {
-    ctx.fillStyle = color
-    ctx.fillRect(x, y, w, h)
-  }
+  const pen = primitives(ctx)
+  const { box, line, oval } = pen
 
-  function line(x: number, y: number, x2: number, y2: number, color: string, size = 1) {
-    const n = Math.max(Math.abs(x2 - x), Math.abs(y2 - y), 1)
-    for (let i = 0; i <= n; i++) {
-      box(Math.round(x + (x2 - x) * i / n), Math.round(y + (y2 - y) * i / n), size, size, color)
-    }
-  }
-
-  function oval(x: number, y: number, w: number, h: number, color: string) {
-    for (let dy = -h; dy <= h; dy++) {
-      const dx = Math.round(w * Math.sqrt(1 - (dy / (h + .25)) ** 2))
-      box(x - dx, y + dy, 2 * dx + 1, 1, color)
-    }
-  }
-
-  paintGround(terrain, ctx, random, ripples)
+  // A looping map is built synchronously. Only route sections yield batches.
+  paintGround(terrain, ctx, random, ripples).next()
 
   let east = false
   function bank(right: boolean, draw: () => void) {
@@ -445,79 +438,7 @@ function buildLandscape(terrain: Terrain): Landscape {
     }
   }
 
-  function crossing(y: number, night = false) {
-    box(0, y + 38, WIDTH, 26, shadow)
-    box(0, y, WIDTH, 31, ink)
-    box(0, y + 2, WIDTH, 26, night ? '#16263f' : steel)
-    for (const offset of [2, 15, 27]) box(0, y + offset, WIDTH, 1, night ? '#d09558' : pale)
-    for (let x = 0; x < WIDTH; x += 16) {
-      for (const lane of [8, 21]) {
-        box(x, y + lane, 7, 1, edge)
-        if (int(5)) continue
-        box(x, y + lane - 4, 8, 4, ink)
-        box(x, y + lane - 4, 7, 2, [gold, edge, rust, pale][int(4)])
-      }
-    }
-    if (night) {
-      for (let x = 138; x < WIDTH - 120; x += 36) {
-        beacon(x, y + 2)
-        beacon(x, y + 27)
-      }
-      return
-    }
-    for (const x of [104, 496]) {
-      box(x - 9, y - 10, 18, 54, dark)
-      box(x - 6, y - 12, 12, 54, edge)
-      box(x - 4, y - 12, 8, 54, steel)
-      beacon(x, y - 10)
-      beacon(x, y + 39)
-    }
-    for (const side of [-1, 1]) {
-      for (let x = 0; x < WIDTH; x++) {
-        const d = Math.min(1, Math.abs(Math.abs(x - 300) - 196) / 160)
-        const height = Math.round(34 * (1 - d) ** 2)
-        const top = y + 15 + side * (16 + height)
-        if (x % 12 === 0) box(x, top, 1, -side * height, '#86b1bc99')
-        box(x, top, 1, 2, '#b24931')
-        box(x, top, 1, 1, '#e28954')
-      }
-    }
-  }
-
-  function maidenTower(y: number) {
-    const x = 397
-    oval(x + 6, y + 28, 63, 30, shadow)
-    oval(x, y + 22, 61, 26, '#43848b')
-    oval(x, y + 22, 58, 24, dark)
-    oval(x, y + 18, 57, 22, '#bda584')
-    line(x - 53, y + 19, x + 47, y + 19, '#736053', 7)
-    for (const [dx, dy, w] of [[-45, -5, 65], [-14, 4, 48]]) {
-      box(x + dx, y + dy, w, 23, '#4f3733')
-      box(x + dx, y + dy, w - 3, 21, '#d7bc94')
-      for (let i = 3; i < w - 6; i += 7) box(x + dx + i, y + dy + 12, 3, 7, dark)
-      box(x + dx - 2, y + dy - 1, w + 3, 11, '#873f30')
-      box(x + dx - 2, y + dy - 3, w + 3, 5, '#be6e45')
-      box(x + dx, y + dy, w, 1, '#e1965f')
-    }
-    box(x - 14, y - 46, 28, 60, '#80574a')
-    box(x - 13, y - 46, 21, 59, '#e3ceaa')
-    for (const dy of [-34, -18, -2]) {
-      box(x - 14, y + dy, 28, 2, '#b79a71')
-      for (const dx of [-9, -2, 8]) box(x + dx, y + dy + 5, 4, 7, dark)
-    }
-    box(x - 18, y - 46, 36, 7, dark)
-    box(x - 16, y - 62, 32, 18, '#e4c291')
-    for (let i = -13; i < 13; i += 6) box(x + i, y - 59, 4, 12, steel)
-    oval(x, y - 62, 20, 5, dark)
-    oval(x, y - 67, 14, 10, steel)
-    oval(x - 4, y - 70, 7, 5, edge)
-    box(x - 1, y - 99, 2, 24, '#dfc294')
-    box(x + 1, y - 99, 19, 11, '#b02729')
-    oval(x + 7, y - 94, 3, 3, '#ffe4be')
-    oval(x + 9, y - 94, 3, 3, '#b02729')
-    box(x + 12, y - 95, 2, 2, '#ffe4be')
-    beacon(x, y - 53)
-  }
+  const { crossing } = marineArt({ ...pen, int }, beacon)
 
   function uchisar(y: number) {
     for (let i = 0; i < 54; i++) {
@@ -695,10 +616,6 @@ function buildLandscape(terrain: Terrain): Landscape {
     art.amman()
   } else if (terrain === 'lake') {
     art.van()
-  } else if (terrain === 'strait') {
-    art.istanbul()
-    maidenTower(site(1850, 'Maiden’s Tower'))
-    crossing(site(1170, 'Bosphorus Bridge'))
   } else if (terrain === 'city') {
     art.dubai()
     crossing(1100, true)
@@ -731,16 +648,21 @@ function buildLandscape(terrain: Terrain): Landscape {
       port(2127)
     })
   }
+  shadeGround(terrain, ctx, ripples)
+  return { terrain, map, lights, ripples, sites }
+}
+
+function shadeGround(terrain: Terrain, ctx: CanvasRenderingContext2D, ripples: Point[]) {
   if (terrain !== 'port' && terrain !== 'valley') {
     // Keep fast projectiles legible against bright stone and windows.
     const shade = ctx.createLinearGradient(0, 0, WIDTH, 0)
     shade.addColorStop(0, '#07152b0c')
-    shade.addColorStop(.5, terrain === 'hills' ? '#13162985' : '#06163136')
+    shade.addColorStop(.5, terrain === 'hills' ? '#13162985' : terrain === 'strait' ? '#03254128' : '#06163136')
     shade.addColorStop(1, '#07152b0c')
     ctx.fillStyle = shade
-    ctx.fillRect(0, 0, WIDTH, HEIGHT)
+    ctx.fillRect(0, 0, WIDTH, ctx.canvas.height)
     if (ripples.length) {
-      const ground = ctx.getImageData(0, 0, WIDTH, HEIGHT).data
+      const ground = ctx.getImageData(0, 0, WIDTH, ctx.canvas.height).data
       for (let i = ripples.length - 1; i >= 0; i--) {
         const { x, y } = ripples[i]
         const k = 4 * (y * WIDTH + x)
@@ -748,19 +670,25 @@ function buildLandscape(terrain: Terrain): Landscape {
       }
     }
   }
-  return { terrain, map, lights, ripples, sites }
 }
 
-export function drawLandscape(ctx: CanvasRenderingContext2D, scroll: number, time: number, terrain: Terrain = 'port') {
-  if (landscape?.terrain !== terrain) landscape = buildLandscape(terrain)
-  const offset = Math.floor(scroll) % HEIGHT
-  ctx.save()
-  ctx.imageSmoothingEnabled = false
-  ctx.drawImage(landscape.map, 0, offset - HEIGHT)
-  if (offset < VIEW) ctx.drawImage(landscape.map, 0, offset)
-  for (const p of landscape.ripples) {
-    const y = (p.y + offset) % HEIGHT
-    if (y >= VIEW) continue
+function* buildSection(terrain: Terrain, route: Route, top: number): Generator<void, Surface> {
+  const map = document.createElement('canvas')
+  map.width = WIDTH
+  map.height = sectionHeight
+  const ctx = map.getContext('2d')!
+  const ripples: Point[] = [], lights: Point[] = []
+  yield* paintGround(terrain, ctx, seeded(8723), ripples, top)
+  yield
+  route.paint(ctx, top, lights)
+  shadeGround(terrain, ctx, ripples)
+  return { map, lights, ripples }
+}
+
+function animate(ctx: CanvasRenderingContext2D, surface: Surface, time: number, offset: number, wrap = false) {
+  for (const p of surface.ripples) {
+    const y = wrap ? (p.y + offset) % HEIGHT : p.y + offset
+    if (y < -1 || y >= VIEW) continue
     const wave = Math.sin(time * 2.8 + p.x + p.y * .1)
     if (wave < -.3) continue
     const x = p.x + Math.round(3 * Math.cos(time * 2 + p.y))
@@ -768,14 +696,43 @@ export function drawLandscape(ctx: CanvasRenderingContext2D, scroll: number, tim
     ctx.fillRect(x, y, 1 + Math.floor(3 * wave), 1)
     ctx.fillRect(x - 1, y + 1, 2, 1)
   }
-  for (const p of landscape.lights) {
-    const y = (p.y + offset) % HEIGHT
-    if (y > VIEW + 3 || Math.sin(time * 4 + p.y) < .35) continue
+  for (const p of surface.lights) {
+    const y = wrap ? (p.y + offset) % HEIGHT : p.y + offset
+    if (y < -3 || y > VIEW + 3 || Math.sin(time * 4 + p.y) < .35) continue
     ctx.fillStyle = '#ff802745'
     ctx.fillRect(p.x - 3, y - 3, 7, 7)
     ctx.fillStyle = '#ffd083'
     ctx.fillRect(p.x - 1, y - 1, 3, 2)
   }
+}
+
+const routes: Partial<Record<Terrain, Route>> = { strait: istanbulArt }
+let active: { route: Route; render: ReturnType<typeof sectionCache<Surface>> } | undefined
+
+export function drawLandscape(ctx: CanvasRenderingContext2D, scroll: number, time: number, terrain: Terrain = 'port') {
+  const route = routes[terrain]
+  ctx.save()
+  ctx.imageSmoothingEnabled = false
+  if (route) {
+    landscape = undefined
+    if (active?.route !== route) {
+      active = { route, render: sectionCache(top => buildSection(terrain, route, top)) }
+    }
+    active.render(Math.floor(scroll), VIEW, (surface, offset) => {
+      ctx.drawImage(surface.map, 0, offset)
+      animate(ctx, surface, time, offset)
+    })
+    route.animate?.(ctx, time)
+    ctx.restore()
+    return route.label(scroll)
+  }
+
+  active = undefined
+  if (landscape?.terrain !== terrain) landscape = buildLandscape(terrain)
+  const offset = Math.floor(scroll) % HEIGHT
+  ctx.drawImage(landscape.map, 0, offset - HEIGHT)
+  if (offset < VIEW) ctx.drawImage(landscape.map, 0, offset)
+  animate(ctx, landscape, time, offset, true)
   ctx.restore()
   return landscape.sites.find(({ start }) => scroll >= start && scroll < start + 235)?.name
 }

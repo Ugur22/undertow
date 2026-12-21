@@ -37,6 +37,7 @@ main::before {
 main::after {
   background: linear-gradient(transparent 78%, #040c19e6);
 }
+[data-mode=preview] main { display: none }
 [data-mode=title] main { background: #020a10; --gutter: 7vw }
 [data-mode=title] main::before, [data-mode=title] main::after { display: none }
 [data-mode=flight] main::before { background: #02060b; opacity: 1 }

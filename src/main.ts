@@ -1,7 +1,6 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser'
 import { briefings, defeats, radio, tips, victories, type Line } from './radio'
-import './style.css'
 import { drawAirframe, sprite, weapon } from './art'
 import { sound, enableAudio, toggleMute, setMusic, stopRadio } from './audio'
 import { campaignPortraitReward, Combat, horizontal, vertical, portraitReward, swarmSize, surgeDuration, type Loadout } from './combat'
@@ -1063,12 +1062,16 @@ class Mission extends Phaser.Scene {
   }
 }
 
-new Phaser.Game({
-  type: Phaser.CANVAS, width: renderWidth, height: renderHeight, parent: field,
-  scene: Mission, pixelArt: false, banner: false,
-  input: { mouse: false, touch: false, keyboard: false },
-  audio: { noAudio: true },
-})
+if (import.meta.env.DEV && location.search === '?landscape=istanbul') {
+  void import('./landscapes/preview')
+} else {
+  new Phaser.Game({
+    type: Phaser.CANVAS, width: renderWidth, height: renderHeight, parent: field,
+    scene: Mission, pixelArt: false, banner: false,
+    input: { mouse: false, touch: false, keyboard: false },
+    audio: { noAudio: true },
+  })
+}
 
 if (import.meta.env.DEV && location.search === '?debrief=istanbul') {
   panel('result', 'Mission clear', 'Istanbul · Preview', [['title', 'Main menu']])

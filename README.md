@@ -21,6 +21,10 @@ npm run dev
 
 Open the local URL Vite prints in the terminal. Choose **Campaign** to start over the Bosphorus or **Arcade** to chase a high score at Breakwater. Each mode saves its own credits and equipment in your browser.
 
+### Preview the Istanbul landscape
+
+With the dev server running, open [the Istanbul preview](http://localhost:5173/?landscape=istanbul) and press Play or drag the timeline to inspect the districts or the open water after Gatekeeper arrives. If Vite selects another port, append `?landscape=istanbul` to its local URL. The preview is only available in development.
+
 ## Screenshots
 
 | Lower Düden Falls · Antalya | Event Horizon · Dubai |
@@ -65,5 +69,5 @@ Laser Surge fires both lasers for ten seconds, once per flight. In Campaign, own
 | --- | --- |
 | `npm run build` | Type-check and build the game into `dist/` |
 | `npm run preview` | Serve the production build locally |
-| `node --test combat.test.mjs` | Test combat, purchases, saves and campaign progression |
+| `node --test combat.test.mjs landscape.test.mjs` | Test combat, purchases, saves, campaign progression and scenery |
 | `CAMPAIGN_BALANCE=1 node --test combat.test.mjs` | Also simulate 120 flights per mission at three reaction speeds |

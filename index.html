@@ -4,9 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#070e1c">
+  <link rel="stylesheet" href="/src/style.css">
   <title>Undertow • Campaign</title>
 </head>
 <body data-mode="title">
+  <script>
+    // Skip the title while the development scenery preview loads.
+    if ('%MODE%' === 'development' && location.search === '?landscape=istanbul') {
+      document.body.dataset.mode = 'preview'
+    }
+  </script>
   <main>
     <div id="field" aria-label="Flight area"></div>
     <nav>

@@ -24,7 +24,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node --test combat.test.mjs
+      - run: node --test combat.test.mjs landscape.test.mjs
       - run: npm run build -- --base /undertow/
       - uses: actions/upload-pages-artifact@v4
         with:

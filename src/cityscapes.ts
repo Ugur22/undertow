@@ -1,4 +1,4 @@
-interface CanvasKit {
+export interface CanvasKit {
   ctx: CanvasRenderingContext2D
   height: number
   int(limit: number): number
@@ -168,19 +168,42 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
 
   function mosque(sophia: boolean) {
     const wall = sophia ? '#cf8363' : '#cfb99a'
-    box(-116, 42, 190, 8, '#b39b74')
-    box(-6, 4, 12, 72, '#b39b74')
-    for (const x of [-65, -35, 35, 65]) {
-      for (const y of [26, 61]) {
-        oval(x, y, 13, 6, '#2e463e')
-        for (let i = 0; i < 13; i++) box(x - 9 + int(19), y - 4 + int(7), 2, 2, i % 2 ? '#f19455' : '#bc433c')
+    if (sophia) {
+      // Stone forecourt, flanking tombs and rows of cypress trees.
+      box(-95, 0, 190, 74, '#bb9a77')
+      for (let i = 8; i < 74; i += 9) box(-95, i, 190, 1, '#805a4755')
+      for (const side of [-1, 1]) {
+        for (const dx of [44, 74]) {
+          block(side * dx - 12, 29, 24, 21, ivory)
+          dome(side * dx, 26, 13)
+          arch(side * dx, 51, 3, 10)
+        }
+        for (let i = 0; i < 4; i++) {
+          const x = side * (27 + 20 * i)
+          oval(x + 4, 68, 7, 4, shade)
+          oval(x, 56, 5, 16, '#244138')
+          oval(x - 1, 53, 3, 12, '#527449')
+        }
       }
+    } else {
+      box(-116, 42, 190, 8, '#b39b74')
+      box(-6, 4, 12, 72, '#b39b74')
+      for (const x of [-65, -35, 35, 65]) {
+        for (const y of [26, 61]) {
+          oval(x, y, 13, 6, '#2e463e')
+          for (let i = 0; i < 13; i++) box(x - 9 + int(19), y - 4 + int(7), 2, 2, i % 2 ? '#f19455' : '#bc433c')
+        }
+      }
+      oval(0, 46, 22, 12, ivory)
+      oval(0, 46, 20, 10, '#388997')
+      oval(0, 45, 10, 5, '#68c6c7')
+      oval(0, 43, 4, 3, ivory)
     }
-    oval(0, 46, 22, 12, ivory)
-    oval(0, 46, 20, 10, '#388997')
-    oval(0, 45, 10, 5, '#68c6c7')
-    oval(0, 43, 4, 3, ivory)
-    oval(4, 8, 101, 17, shade)
+    box(-73, 0, 154, 12, shade)
+    for (let i = 0; i < 4; i++) {
+      box(-77 - i, 4 + i * 2, 154 + 2 * i, 2, dusk)
+      box(-77 - i, 4 + i * 2, 154 + 2 * i, 1, stone)
+    }
     for (const side of [-1, 1]) {
       minaret(side * 62, -33, 99, sophia ? 1 : 3)
       if (!sophia) minaret(side * 100, 1, 84, 2)
@@ -231,25 +254,30 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
     })
   }
 
-  function istanbul() {
-    shore(false, y => round(115 + 26 * Math.cos(tau * y / 384) + 15 * Math.sin(tau * y / 1024)))
-    shore(true, y => round(88 + 19 * Math.cos(tau * y / 512) + 21 * Math.sin(tau * y / 768)))
-    for (const [x, y] of [[393, 289], [236, 2562], [333, 2114], [186, 1520], [415, 945], [252, 580]]) ferry(x, y)
-    for (const [y, name, sophia] of [[212, 'Sultanahmet · Blue Mosque', false], [2790, 'Hagia Sophia · 537 CE', true]] as const) {
-      peninsula(77, y - 5, 161, 80)
-      at(120, site(y - 42, name), () => mosque(sophia))
-    }
-    const galata = site(2310, 'Galata Tower')
-    peninsula(36, galata + 36, 142, 70)
-    at(118, galata + 48, () => {
+  function galataTower(x: number, y: number) {
+    at(x, y, () => {
       for (let y = -66; y <= 20; y += 24) {
         for (let x = -115; x < -46; x += 25) house(x, y + int(7), 22, 12 + int(19))
       }
+      oval(4, 9, 35, 11, shade)
+      oval(0, 5, 28, 6, dusk)
       block(-28, -99, 56, 106, '#b39170')
-      for (let i = 0; i < 5; i++) arcade(-20, 20, -5 - 16 * i, 12, 2, 9)
-      box(-34, -95, 68, 7, dusk)
-      box(-34, -96, 68, 2, stone)
-      block(-30, -114, 60, 16, '#ebcc9d')
+      for (let x = -27; x < 28; x++) {
+        const depth = round(5 * Math.sqrt(1 - x * x / 784))
+        box(x, -93, 1, 98 + depth, x < -20 ? '#38253248' : x < -6 ? '#ffebb33b' : '#19132d26')
+        if (x > 13) box(x, -93, 1, 98 + depth, '#3523354a')
+        for (let y = -86; y < 0; y += 7) box(x, y + depth, 1, 1, '#4d2e341f')
+      }
+      for (let i = 0; i < 5; i++) arcade(-20, 20, -6 - 16 * i, 10, 2, 9)
+      arch(0, 9, 5, 13)
+      oval(0, -91, 35, 8, dusk)
+      oval(0, -95, 36, 7, stone)
+      for (let x = -35; x <= 35; x += 5) {
+        const y = -96 + round(6 * Math.sqrt(1 - x * x / 1225))
+        box(x, y - 7, 1, 8, ink)
+        box(x - 2, y - 7, 5, 1, ink)
+      }
+      block(-30, -114, 60, 13, '#ebcc9d')
       arcade(-25, 25, -100, 8, 2, 10)
       poly(ink, -36, -115, 0, -175, 36, -115)
       poly('#506f81', -34, -115, 0, -175, 14, -115)
@@ -257,7 +285,9 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
       box(-1, -185, 2, 14, brass)
       oval(0, -180, 2, 2, brass)
     })
-    const fort = site(688, 'Rumeli Fortress')
+  }
+
+  function rumeliFortress(fort: number) {
     peninsula(45, fort, 167, 130)
     at(0, fort, () => {
       for (const [x, y, u, v] of [[42,-60,163,3],[163,3,69,76],[69,76,42,-60]]) {
@@ -832,5 +862,6 @@ export function cityArt({ ctx, height, int, site, box, oval, line, lights }: Can
     })
   }
 
-  return { istanbul, amman, antalya, dubai, van }
+  return { amman, antalya, dubai, van, rumeliFortress, galataTower, mosque, ferry,
+    at, poly, tree, block, arcade, arch, house, dome, minaret, peninsula }
 }
