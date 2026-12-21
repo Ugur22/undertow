@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Combat, gateRow, laneX, columnRow, columnSites, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
+import { Combat, gateRow, laneX, columnRow, columnSites, runAim, perchY, horizonBossDamage, horizonDuration, horizontal, lanceOffset, railHalfWidth, railPath, vertical } from './src/combat.ts'
 import { JetAttitude, jetBodyPoint, jetWingPoint } from './src/jetMotion.ts'
 import {
   buySupply, sellSupply, supplies, equipment, outfit, price, readPilot, sell, settle,
@@ -972,7 +972,7 @@ test('each boss activates a distinct second phase at half hull and an overdrive 
   for (const [index, stage] of stages.entries()) {
     if (index > 0) assert.ok(stage.hp > stages[index - 1].hp)
     // Redesigned bosses have their own phase tests below.
-    if (['strait', 'hills'].includes(stage.terrain)) continue
+    if (['strait', 'hills', 'valley'].includes(stage.terrain)) continue
     const game = new Combat('slug', stage)
     const boss = opponent('boss')
     game.enemies.push(boss)
@@ -1556,7 +1556,9 @@ test('bosses glide through the half and quarter hull phase changes instead of ju
       game.rails.length = game.shots.length = 0
       if (i > 120 * 2.2) largest = Math.max(largest, Math.hypot(boss.x - x, boss.y - y))
     }
-    assert.ok(largest < 4, `${stage?.place ?? 'Arcade'} boss moved ${largest.toFixed(1)}px in one frame`)
+    // Kestrel's runs are fast by design; a teleport would still be far beyond this.
+    const limit = stage?.terrain === 'valley' ? 10 : 4
+    assert.ok(largest < limit, `${stage?.place ?? 'Arcade'} boss moved ${largest.toFixed(1)}px in one frame`)
   }
 })
 
@@ -1763,4 +1765,69 @@ test('a nuke cancels the demolition and saves the column', () => {
   assert.equal(game.rails.length, 0)
   assert.ok(game.barriers.every(b => b.doomed === undefined))
   assert.equal(game.barriers.length, 4)
+})
+
+const kestrel = (hp = 560) => {
+  const game = new Combat('slug', stages[1])
+  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 560, nextVolley: Infinity }
+  game.enemies.push(boss)
+  game.invincible = 1000
+  return { game, boss }
+}
+
+test('Kestrel perches open to fire, marks its run, then rips through it armored', () => {
+  const { game, boss } = kestrel()
+  for (let i = 0; i < 120 * 2.5; i++) fire(game)
+  assert.ok(boss.hp < 560)
+  assert.ok(Math.abs(boss.y - perchY) < 6)
+  while (!boss.run) tick(game)
+  const { at, from } = boss.run
+  while (boss.age < at - .01) tick(game)
+  assert.ok(Math.hypot(boss.x - from.x, boss.y - from.y) < 1)
+  for (let i = 0; i < 30; i++) tick(game)
+  assert.ok(boss.armored)
+  const hp = boss.hp
+  game.player.x = boss.x
+  for (let i = 0; i < 20; i++) fire(game)
+  assert.equal(boss.hp, hp)
+  while (boss.run) tick(game)
+  assert.ok(!boss.armored)
+  assert.ok(Math.abs(boss.x - (from.x < 240 ? 370 : 110)) < 1)
+})
+
+test('the contrail ignites a fuse after Kestrel passes and burns only along its path', () => {
+  const { game, boss } = kestrel()
+  game.invincible = 0
+  game.player.x = 60
+  game.player.y = 590
+  while (!boss.run || boss.age < boss.run.at + .3) tick(game)
+  const segments = game.rails.filter(r => r.segment)
+  assert.ok(segments.length >= 3)
+  assert.ok(segments.every(r => r.countdown > 0 && r.warning === 1.25))
+  const hot = segments[2]
+  const mid = { x: (hot.from.x + hot.target.x) / 2, y: (hot.from.y + hot.target.y) / 2 }
+  Object.assign(game.player, mid)
+  boss.run.at += 100
+  for (let i = 0; i < 120 * 1.3; i++) {
+    const before = game.hp
+    tick(game)
+    if (game.hp < before) assert.ok(hot.countdown <= 0)
+  }
+  assert.ok(game.hp < 100)
+})
+
+test('Kestrel stoops in phase one, weaves in phase two and lassos the jet in overdrive on a shorter fuse', () => {
+  const kinds = []
+  for (const hp of [560, 260, 120]) {
+    const { game, boss } = kestrel(hp)
+    const seen = new Set()
+    let fuse
+    for (let i = 0; i < 120 * 14; i++) {
+      tick(game)
+      if (boss.run) seen.add(boss.run.kind)
+      fuse ??= game.rails.find(r => r.segment)?.warning
+    }
+    kinds.push([[...seen].sort().join('+'), fuse])
+  }
+  assert.deepEqual(kinds, [['stoop', 1.25], ['weave', 1.05], ['lasso+weave', .9]])
 })

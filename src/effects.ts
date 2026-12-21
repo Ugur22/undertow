@@ -2,6 +2,7 @@ import {
   horizonCore, horizonScale, type Well, eclipseDuration, eclipseRadius, horizonDuration, horizontal,
   railCharge, railDuration, railHalfWidth, railPath, vertical, type Combat, type RailTint,
   gateLanes, gateRow, laneWidth, type TollGate, type Barrier, type Shot, columnRow, mortarRadius,
+  type Run, runPoint,
 } from './combat'
 
 const fireFrames: HTMLCanvasElement[] = []
@@ -632,4 +633,54 @@ export function mortarShell(ctx: CanvasRenderingContext2D, shot: Shot & { fuse?:
   ctx.fill()
   ctx.fillStyle = '#ffb35a'
   ctx.fillRect(x - 1.5, y - 3, 3, 3)
+}
+
+// Kestrel's contrail: grey smoke while the fuse burns down, then a burning amber line along the same span.
+export function contrail(ctx: CanvasRenderingContext2D, rail: Combat['rails'][number], time: number, reduced: boolean) {
+  const { x, y, ux, uy, length } = railPath(rail)
+  const ex = x + ux * length, ey = y + uy * length
+  ctx.save()
+  ctx.lineCap = 'round'
+  if (rail.countdown > 0) {
+    const hot = Math.max(0, 1 - rail.countdown / railCharge)
+    ctx.strokeStyle = hot ? '#ffb347' : '#e6eef2'
+    ctx.globalAlpha = .28 + .4 * hot + (reduced ? 0 : .06 * Math.sin(time * 30 + x))
+    ctx.lineWidth = 7 + 4 * hot
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(ex, ey)
+    ctx.stroke()
+  } else {
+    const fade = 1 + rail.countdown / railDuration
+    ctx.globalAlpha = fade
+    ctx.strokeStyle = '#ff7a1a88'
+    ctx.lineWidth = (rail.halfWidth ?? railHalfWidth) * 2.4
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(ex, ey)
+    ctx.stroke()
+    ctx.strokeStyle = '#ffe2a0'
+    ctx.lineWidth = 5
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+// The marked run: a dashed amber path Kestrel is about to fly.
+export function runMark(ctx: CanvasRenderingContext2D, run: Run, age: number, time: number, reduced: boolean) {
+  const lead = Math.min(1, Math.max(0, 1 - (run.at - age) / .6))
+  ctx.save()
+  ctx.setLineDash([7, 9])
+  ctx.lineDashOffset = reduced ? 0 : -time * 60
+  ctx.strokeStyle = '#ffb84a'
+  ctx.globalAlpha = .35 + .45 * lead
+  ctx.lineWidth = 2.5
+  ctx.beginPath()
+  for (let i = 0; i <= 48; i++) {
+    const p = runPoint(run, i / 48)
+    if (i) ctx.lineTo(p.x * horizontal, p.y * vertical)
+    else ctx.moveTo(p.x * horizontal, p.y * vertical)
+  }
+  ctx.stroke()
+  ctx.restore()
 }

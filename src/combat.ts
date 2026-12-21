@@ -33,6 +33,33 @@ export const gateRow = 300
 export const gateLanes = 6
 export const laneWidth = 480 / gateLanes
 export const laneX = (lane: number) => (lane + .5) * laneWidth
+// Kestrel's Afterburner runs: each pass is a fixed path from one perch to the other, laid down as a burning fuse.
+export type Run = { kind: 'stoop' | 'weave' | 'lasso'; at: number; time: number; from: Point; to: Point; via: Point }
+export const runAim = .6
+export const perchY = 118
+export function runPoint({ kind, from, to, via }: Run, u: number): Point {
+  if (kind === 'stoop') {
+    const cx = 2 * via.x - (from.x + to.x) / 2, cy = 2 * via.y - (from.y + to.y) / 2
+    const a = (1 - u) ** 2, b = 2 * u * (1 - u), c = u * u
+    return { x: a * from.x + b * cx + c * to.x, y: a * from.y + b * cy + c * to.y }
+  }
+  if (kind === 'weave') {
+    const dip = Math.sin(Math.PI * u)
+    return { x: from.x + (to.x - from.x) * u + 110 * Math.sin(3 * Math.PI * u) * dip, y: from.y + (via.y - from.y) * dip }
+  }
+  // Lasso: drop onto a ring around where the jet was, loop it once, then climb back to the far perch.
+  const r = 108, top = { x: via.x, y: via.y - r }
+  if (u < .2) {
+    const k = u / .2
+    return { x: from.x + (top.x - from.x) * k, y: from.y + (top.y - from.y) * k }
+  }
+  if (u < .85) {
+    const angle = (u - .2) / .65 * Math.PI * 2
+    return { x: via.x + Math.sin(angle) * r, y: via.y - Math.cos(angle) * r }
+  }
+  const k = (u - .85) / .15
+  return { x: top.x + (to.x - top.x) * k, y: top.y + (to.y - top.y) * k }
+}
 export type TollGate = { open: number[]; next?: number[]; shift: number; warn: number; shifts: number; age: number }
 export type Rail = {
   boss: Enemy
@@ -119,6 +146,10 @@ export function cannonPlacement(loadout: Loadout, surging = false): CannonPlacem
 }
 type Enemy = Point & {
   armored?: boolean
+  run?: Run
+  perch?: number
+  runs?: number
+  trail?: Point
   sidestep?: number
   diveX?: number
   nextSpecial?: number
@@ -712,7 +743,7 @@ export class Combat {
       if (rail.countdown <= -railDuration) return false
       if (rail.countdown > railCharge) return true
       const { x, y, ux, uy, length } = railPath(rail)
-      if (before > railCharge) this.emit('charge', { x: x / horizontal, y: y / vertical })
+      if (before > railCharge && !rail.segment) this.emit('charge', { x: x / horizontal, y: y / vertical })
       if (rail.countdown > 0) return true
       if (before > 0) this.emit('rail', { x: x / horizontal, y: y / vertical })
       const dx = p.x * horizontal - x, dy = p.y * vertical - y
@@ -1276,7 +1307,6 @@ export class Combat {
     // Paths are functions of phase, so a phase-change speed-up must change the phase rate, not rescale
     // elapsed time, and the extra reach must ease in; otherwise the boss jumps when hull crosses 1/2 or 1/4.
     const rage = e.rage = (e.rage ?? 0) + clamp(level - (e.rage ?? 0), -dt * 1.5, dt * 1.5)
-    const surge = Math.min(1, rage)
     const fury = Math.max(0, rage - 1)
     const pace = 1 + this.tier * .07 + rage * .12
     const lunge = rage * 10
@@ -1295,11 +1325,7 @@ export class Combat {
       }
       e.y = -59 + entry * (150 + lunge) + Math.sin(t * 1.5) * 6
     } else if (terrain === 'valley') {
-      // Kestrel: swooping raptor figure-8 canyon dives.
-      const u = paced * .82
-      e.x = 240 + (136 + fury * 8) * Math.sin(u)
-      const swoop = sweep > 0 ? Math.sin(u * 2) * (24 + surge * 6) : 0
-      e.y = -59 + entry * (168 + lunge) + swoop
+      this.advanceKestrel(e, level)
     } else if (terrain === 'reef') {
       // Riptide: fluid tidal surge and ebb across reef currents.
       const u = paced * .68
@@ -1345,6 +1371,48 @@ export class Combat {
   private cancelRails() {
     this.rails.length = 0
     for (const b of this.barriers) b.doomed = undefined
+  }
+
+  // Kestrel perches to be shot, marks a run, then rips through it too fast to hit, leaving a burning fuse behind.
+  private advanceKestrel(e: Enemy, level: number) {
+    const t = e.age
+    if (t < 2) {
+      e.y = -59 + Math.min(1, (t * 88) / 177) * (perchY + 59)
+      return
+    }
+    e.perch ??= t + 1.2
+    const run = e.run
+    if (!run) {
+      e.y = perchY + Math.sin(t * 2.2) * 5
+      if (t < e.perch) return
+      const runs = e.runs ?? 0
+      const kind = level === 2 ? (runs % 2 ? 'weave' : 'lasso') : level === 1 ? 'weave' : 'stoop'
+      const far = e.x < 240 ? 370 : 110
+      const to = { x: far, y: perchY }
+      const via = kind === 'stoop' ? { x: this.player.x, y: clamp(this.player.y, 420, 560) }
+        : kind === 'weave' ? { x: 240, y: clamp(this.player.y, 420, 540) }
+        : { x: clamp(this.player.x, 130, 350), y: clamp(this.player.y, 380, 480) }
+      e.run = { kind, at: t + runAim, time: kind === 'lasso' ? 2.4 : kind === 'weave' ? 2.1 : 1.4, from: { x: e.x, y: e.y }, to, via }
+      return
+    }
+    if (t < run.at) return
+    const u = Math.min(1, (t - run.at) / run.time)
+    // Ease out of and into the perch so the stoop accelerates instead of snapping to full speed.
+    const { x, y } = runPoint(run, u * u * (3 - 2 * u))
+    e.x = x
+    e.y = y
+    e.armored = u < 1
+    const fuse = [1.25, 1.05, .9][level]
+    if (!e.trail) e.trail = { ...run.from }
+    if (Math.hypot(x - e.trail.x, y - e.trail.y) >= 34 || u === 1) {
+      this.rails.push({ boss: e, from: e.trail, target: { x, y }, segment: true, gun: 0, halfWidth: 9, damage: 14,
+        warning: fuse, countdown: fuse, tint: 'amber' })
+      e.trail = { x, y }
+    }
+    if (u < 1) return
+    e.run = e.trail = undefined
+    e.runs = (e.runs ?? 0) + 1
+    e.perch = t + [2.4, 2.0, 1.7][level]
   }
 
   private advanceCitadel(e: Enemy) {
@@ -1484,13 +1552,8 @@ export class Combat {
         break
       }
       case 'valley':
-        pair()
-        if (overdrive) {
-          this.missile(e.x, e.y + 35, 0)
-          e.nextSpecial = e.age + 2.0
-        } else {
-          e.nextSpecial = e.age + 2.4
-        }
+        // Kestrel's runs escalate on hull alone; this only marks the phase for the HUD.
+        e.nextSpecial = e.age + (overdrive ? 2 : 2.4)
         break
       case 'reef':
         if (overdrive) {
@@ -1587,26 +1650,10 @@ export class Combat {
         return
       }
       case 'valley': {
-        // Kestrel: 4-pod underwing Hydra Rocket salvos, rapid nose 20mm Machine-Gun, and AIM Homing Missiles.
-        e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .84)
-        if (phase % 2 === 0) {
-          for (const side of [-1, 1]) {
-            for (const pod of [36, 58]) {
-              const rx = e.x + side * pod
-              const podAim = Math.atan2(this.player.x - rx, this.player.y - y) * .65 - side * .08
-              this.dumbfire(rx, y, podAim, overdrive ? 1.1 : 1)
-            }
-          }
-          this.emit('pod', e)
-          if (!enraged && phase === 4) this.missile(e.x, y + 6, 0)
-        } else {
-          this.fan(e.x, y + 6, aim, overdrive ? 5 : 3, .2, overdrive ? 242 : 226, 'bullet')
-          for (const side of [-1, 1]) {
-            const gun = e.x + side * 58
-            const swing = -side * (.2 + .12 * Math.sin(e.volleys * .85))
-            this.fan(gun, y, swing, 2, .2, 210, 'bullet')
-          }
-        }
+        // Kestrel only shoots from the perch: sparse pellets, so the run is the threat.
+        e.nextVolley = e.age + (overdrive ? .62 : enraged ? .72 : .86)
+        if (e.run || e.age < 2) return
+        this.fan(e.x, y + 6, aim, overdrive ? 5 : 3, .24, overdrive ? 214 : 200, 'bullet')
         return
       }
       case 'reef': {

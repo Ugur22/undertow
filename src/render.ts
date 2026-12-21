@@ -1,7 +1,7 @@
 import { drawJetAirframe, drawJetShadow, sprite, spriteScale, type Sprite } from './art'
 import { sound } from './audio'
 import {
-  type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning,
+  type Combat, firingLances, lanceOffset, lanceWarning, volleyWarning, runPoint,
   horizontal, vertical, scrollSpeed, viewWidth as WIDTH, viewHeight as VIEW,
 } from './combat'
 import { JetAttitude, jetBodyPoint, jetWingPoint, type JetPose } from './jetMotion'
@@ -9,7 +9,7 @@ import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
 import {
   beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperDuration, nuclearBlast,
-  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate, citadel, mortarShell,
+  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate, citadel, mortarShell, contrail, runMark,
 } from './effects'
 
 export const rail = 16
@@ -694,6 +694,19 @@ export class FlightView {
         ctx.restore()
         continue
       }
+      if (e.kind === 'boss' && e.run && e.age >= e.run.at) {
+        // Kestrel banks nose-first along its run instead of sliding sideways.
+        const u = Math.min(.99, (e.age - e.run.at) / e.run.time)
+        const eased = (v: number) => v * v * (3 - 2 * v)
+        const a = runPoint(e.run, eased(u)), b = runPoint(e.run, eased(u + .01))
+        const turn = Math.atan2((b.y - a.y) * vertical, (b.x - a.x) * horizontal) - Math.PI / 2
+        ctx.save()
+        ctx.translate(e.x, e.y)
+        ctx.rotate(turn)
+        this.image(e.kind, 0, 0, undefined, game.stage?.terrain)
+        ctx.restore()
+        continue
+      }
       this.image(e.kind, e.x, e.y, undefined, game.stage?.terrain)
       if (e.flash > 0) {
         ctx.globalAlpha = .6
@@ -756,7 +769,12 @@ export class FlightView {
         }
       }
     }
-    for (const rail of game.rails) railBeam(ctx, rail, reducedMotion.matches)
+    const raptor = game.enemies.find(e => e.kind === 'boss' && e.run && e.age < e.run.at)
+    if (raptor?.run) runMark(ctx, raptor.run, raptor.age, time, reducedMotion.matches)
+    for (const rail of game.rails) {
+      if (rail.segment) contrail(ctx, rail, time, reducedMotion.matches)
+      else railBeam(ctx, rail, reducedMotion.matches)
+    }
     if (time - this.lastPuff >= .035) {
       for (const shot of game.shots) {
         if (shot.kind === 'salvo') {
