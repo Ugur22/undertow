@@ -970,9 +970,10 @@ test('hunter missiles steer toward the player then stop tracking at close range'
 })
 
 test('each boss activates a distinct second phase at half hull and an overdrive third phase at quarter hull', () => {
-  for (const [index, stage] of stages.entries()) {
-    if (index > 0) assert.ok(stage.hp > stages[index - 1].hp)
-  }
+  // Nightfall is shielded for about half his fight, so his hull is lower than his place on the route suggests.
+  const hulls = stages.filter(stage => stage.boss !== 'Nightfall').map(stage => stage.hp)
+  assert.deepEqual(hulls, [...hulls].sort((a, b) => a - b))
+  assert.equal(new Set(hulls).size, hulls.length)
   // Campaign bosses have their own phase tests below; this covers the arcade Dreadnought.
   const game = new Combat('slug')
   const boss = opponent('boss')
@@ -1260,6 +1261,42 @@ test('Kestrel and his shadow share one heading that follows the flight path of e
       assert.ok(along > .98, `${kind} at ${age}: ${along}`)
     }
   }
+})
+
+test('Echo punishes a parked jet in phase one, wherever it parks', () => {
+  for (let x = 30; x <= 450; x += 42) for (const y of [360, 536, 598]) {
+    const game = new Combat('slug', stages[5])
+    enterBoss(game)
+    game.player = { x, y }
+    let hits = 0
+    for (let i = 0; i < 45 * 120; i++) {
+      game.hp = 100
+      tick(game)
+      if (game.hp < 100) hits++
+    }
+    assert.ok(hits > 0, `parked at ${x},${y}`)
+  }
+})
+
+test('Echo swaps sides with every tape and still retraces each one without a jump', () => {
+  const game = new Combat('slug', stages[5])
+  enterBoss(game)
+  const echo = game.enemies[0]
+  const far = []
+  let tape, last = echo.x
+  while (echo.age < 32) {
+    game.invincible = 1
+    tick(game)
+    assert.ok(Math.abs(echo.x - last) < 4)
+    last = echo.x
+    if (game.tape && game.tape !== tape) {
+      tape = game.tape
+      far.push(0)
+    }
+    if (tape && Math.abs(echo.x - 240) > Math.abs(far.at(-1))) far[far.length - 1] = echo.x - 240
+  }
+  assert.ok(far.length >= 4)
+  far.slice(0, 4).forEach((x, i) => assert.ok(i % 2 ? x < -100 : x > 100, far.join()))
 })
 
 test('every enemy class — including all six enemies in Mission 1 — uses its own distinct weapon', () => {

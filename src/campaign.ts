@@ -17,7 +17,7 @@ export const stages = [
     objective: 'Pick up the signal over Amman’s Citadel. Follow Sandstorm north to the transmitter near Jerash.',
     report: 'We traced the signal to Nightfall over Dubai. He’s about to send a whole squadron home under your name.',
     briefing: 'Hide from Sandstorm’s fire behind the columns and lean out to shoot. Leave the ringed ground and any column that glows.' },
-  { place: 'Dubai', region: 'Gulf coast · UAE', terrain: 'city', boss: 'Nightfall', hp: 1180, bonus: 600, special: 'Live links',
+  { place: 'Dubai', region: 'Gulf coast · UAE', terrain: 'city', boss: 'Nightfall', hp: 850, bonus: 600, special: 'Live links',
     objective: 'Nightfall’s drones have clearance to land in Istanbul. Cut his command link before they reach the runway.',
     report: 'The drones turned out to sea. One last echo of your call sign just came through over Lake Van.',
     briefing: 'Fly through Nightfall’s cyan links to cut them. Stay clear of the red ones. Cut them all and his shield drops.' },

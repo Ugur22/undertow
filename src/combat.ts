@@ -86,7 +86,8 @@ export type Uplink = { links: Link[]; raised: number; restore: number; nextLive:
 export const linkRise = .8
 const linkAnchors = [[34, 446], [34, 240, 446], [34, 160, 320, 446]]
 // Echo's tape: he records while armored, then plays it backwards with his core open. A cue's `at` is when its rail fired.
-export type Tape = { t: number; rewinding: boolean; cues: { at: number; target: Point; gun: number }[] }
+// `side` is the half of the lake he flies over; it flips with every new tape.
+export type Tape = { side: number; t: number; rewinding: boolean; cues: { at: number; target: Point; gun: number }[] }
 export const tapeLength = 3.2
 export const rewindRate = .8
 export const rewindWarning = .6
@@ -1400,7 +1401,12 @@ export class Combat {
       this.advanceCitadel(e)
     } else if (terrain === 'lake') {
       const u = paced * .71
-      e.x = 240 + 140 * Math.sin(u) ** 3
+      // A rewind ends where its tape began, so he meets the centre there and records the next tape on the other side.
+      // The tape advances after this move, so read it one step ahead or the rewind drifts off the recorded path.
+      const clock = this.tape ? this.tape.t + (this.tape.rewinding ? -rewindRate : 1) * dt : 0
+      const lead = clamp(clock / 1.2, 0, 1)
+      const reach = (this.tape?.side ?? 1) * lead * lead * (3 - 2 * lead)
+      e.x = 240 + reach * 140 * Math.sin(u) ** 3
       e.y = -59 + entry * (158 + lunge) + 35 * Math.sin(u) ** 2
       this.advanceTape(e, dt)
     } else if (terrain === 'city') {
@@ -1430,7 +1436,7 @@ export class Combat {
 
   private advanceTape(e: Enemy, dt: number) {
     if (e.age < 2.4) return
-    const tape = this.tape ??= { t: 0, rewinding: false, cues: [] }
+    const tape = this.tape ??= { side: 1, t: 0, rewinding: false, cues: [] }
     if (!tape.rewinding) {
       e.armored = true
       tape.t += dt
@@ -1454,7 +1460,7 @@ export class Combat {
     })
     if (tape.t > 0) return
     this.shots = this.shots.filter(s => s.kind !== 'orb' || s.tape === undefined)
-    this.tape = { t: 0, rewinding: false, cues: [] }
+    this.tape = { side: -tape.side, t: 0, rewinding: false, cues: [] }
     e.armored = true
   }
 
@@ -1911,21 +1917,23 @@ export class Combat {
         e.nextVolley = e.age + (overdrive ? .56 : enraged ? .64 : .74)
         const recorded = this.shots.length
         const side = phase % 2 ? 1 : -1
-        this.fan(e.x + side * 59, y, aim - side * .14, overdrive ? 5 : 4, .21, 220, 'energy')
+        // Aimed from the gun itself with an odd count, so a parked jet is always in the way of one round.
+        const gun = e.x + side * 59
+        this.fan(gun, y, Math.atan2(this.player.x - gun, this.player.y - y), overdrive ? 5 : 3, .21, 220, 'energy')
         this.fan(e.x - side * 59, y, side * .34, 3, .26, 176, 'pulse')
         if (phase % 4 === 2) this.fan(e.x, y + 9, aim, 2, .19, 256, 'sabot')
         for (const s of this.shots.slice(recorded)) if (s.kind === 'orb') s.tape = 0
         return
       }
       case 'city': {
-        // Nightfall: sparse fire while his links hold, the full arsenal once the shield is down and he can be hurt.
+        // Nightfall: aimed bursts while his links hold, the full arsenal once the shield is down and he can be hurt.
         if (e.armored) {
-          e.nextVolley = e.age + (overdrive ? .78 : enraged ? .88 : 1)
+          e.nextVolley = e.age + (overdrive ? .7 : .72)
           if (e.volleys % 3 === 2) {
             this.fan(e.x, y + 12, (phase % 2 ? 1 : -1) * .1, overdrive ? 8 : 6, .26, 180, 'pulse')
           } else {
             const bay = e.x + (e.volleys % 2 ? 60 : -60)
-            this.fan(bay, y, Math.atan2(this.player.x - bay, this.player.y - y), 2, .2, 224, 'energy')
+            this.fan(bay, y, Math.atan2(this.player.x - bay, this.player.y - y), 3, .2, 224, 'energy')
             this.emit('blaster', e)
           }
           return
