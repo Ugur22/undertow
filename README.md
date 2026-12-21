@@ -35,7 +35,7 @@ With the dev server running, open [the Istanbul preview](http://localhost:5173/?
 
 ## Campaign
 
-Fly through **Istanbul, Cappadocia, Antalya, Amman, Dubai and Van** with spoken Turkish radio briefings, debriefs and hangar banter from Karahan. Each boss changes tactics at half health and enters overdrive at quarter health. In Istanbul, watch Gatekeeper’s nose. When it glows red, move.
+Fly through **Istanbul, Cappadocia, Antalya, Amman, Dubai and Van** with spoken Turkish radio briefings, debriefs and hangar banter from Karahan. Each boss changes tactics at half health and enters overdrive at quarter health. In Istanbul, Gatekeeper’s shutters stop your shots, so fire through the open gate. When his nose glows red, move.
 
 - **Try a new weapon.** Bank left or right to aim your Wingman Drones, or keep firing to launch Swarm Micro-Missiles at up to five targets. Karahan pays 80% of the shop price for guns and unused nukes. The same rate applies to trade-ins.
 - **Stock up on nukes.** Carry up to five. Fire two within one second for a Hyper Blast. Unused nukes carry over between flights.
