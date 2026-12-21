@@ -1,4 +1,4 @@
-import { playRadio, preloadRadio, stopRadio } from './audio'
+import { playRadio, preloadRadio, radioLevel, stopRadio } from './audio'
 import { resalePercent } from './campaign'
 
 const clips = import.meta.glob<string>(['./radio/*.mp3', '!./radio/broadside.mp3', '!./radio/refund.mp3', '!./radio/terms.mp3', '!./radio/win5.mp3'], { eager: true, import: 'default' })
@@ -112,15 +112,22 @@ export function radio(screen: HTMLElement, enable: () => void) {
   }
 }
 
-// In-flight comms have no radio button, so captions go to the cockpit strip instead of a card.
+// In-flight comms have no radio button, so captions and a live portrait go to the cockpit strip.
 export function transmit(id: Line) {
   const clip = clipFor(id)
   if (!clip) return
   const strip = document.getElementById('comms')!
   const text = strip.querySelector('span')!
+  let frame = 0
+  const animate = () => {
+    strip.style.setProperty('--voice', radioLevel().toFixed(2))
+    frame = requestAnimationFrame(animate)
+  }
   playRadio(clip, false, seconds => {
     const cue = dialogue[id][cueIndex(id, seconds)]?.[1]
     text.textContent = cue ?? ''
     strip.hidden = !cue
+    if (cue && !frame) animate()
+    if (seconds === null) cancelAnimationFrame(frame)
   })
 }

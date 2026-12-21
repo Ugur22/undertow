@@ -177,16 +177,33 @@ main {
   box-shadow: 0 0 0 1px #89bed244,0 0 90px #000b;
 }
 #comms {
+  --voice: 0;
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
-  width: max-content; max-width: min(92vw, 560px);
-  display: flex; gap: 10px; align-items: baseline;
-  padding: 7px 12px; pointer-events: none;
+  width: max-content; max-width: min(92vw, 580px);
+  display: flex; gap: 12px; align-items: center;
+  padding: 6px 14px 6px 6px; pointer-events: none;
   font-size: 14px; line-height: 1.35; color: #fff3dc;
   background: var(--hud-bg); border-left: 3px solid var(--orange);
+  animation: comms-in .22s ease-out;
 }
 #comms[hidden], body:not([data-mode=flight]) #comms { display: none }
-#comms b { flex: none; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--hud-text) }
-@media (max-width: 620px) { #comms { font-size: 12px; bottom: 64px } }
+#comms .monitor {
+  flex: none; width: 64px; height: 64px; min-height: 0; border: 1px solid #41647a;
+  /* The CRT brightens and the face nudges with his voice, so it reads as a live feed. */
+  box-shadow: 0 0 calc(var(--voice) * 18px) #9beee7a0;
+}
+#comms .monitor img { width: 78px; transform: translate(-50%, calc(-32% - var(--voice) * 2px)); filter: grayscale(1) contrast(1.16) brightness(calc(.85 + var(--voice) * .5)) }
+#comms .monitor::before { inset: 5px; background-size: 7px 2px, 2px 7px, 7px 2px, 2px 7px }
+#comms .transmission { display: grid; gap: 2px }
+#comms b { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--hud-text) }
+#comms b::after { content: ' · Live'; color: #9beee7; opacity: calc(.4 + var(--voice)) }
+@keyframes comms-in { from { opacity: 0; translate: 0 8px } }
+@media (max-width: 620px) {
+  #comms { font-size: 12px; bottom: 64px }
+  #comms .monitor { width: 48px; height: 48px }
+  #comms .monitor img { width: 60px }
+}
+@media (prefers-reduced-motion: reduce) { #comms { animation: none } }
 #field canvas { display: block; width: 100% !important; height: 100% !important; image-rendering: auto; touch-action: none }
 [data-mode=flight] nav { top: 6px; right: 8px }
 body:not([data-mode=title]) :is(#title,#controls) { display:none }

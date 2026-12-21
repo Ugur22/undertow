@@ -3,6 +3,10 @@ import { railCharge, railDuration, type Combat } from './combat'
 type Sound = Combat['events'][number]['kind'] | 'select' | 'won' | 'launch' | 'breakup'
 let context: AudioContext
 let master: GainNode
+// Everything except radio voice, so one gain can duck the whole game under dialogue.
+let world: GainNode
+let voice: AnalyserNode
+const voiceSamples = new Float32Array(512)
 let noise: AudioBuffer
 let blast: AudioBuffer
 let muted = false
@@ -139,6 +143,10 @@ export function enableAudio() {
     const limiter = context.createWaveShaper()
     limiter.curve = Float32Array.from({ length: 2049 }, (_, i) => .9 * Math.tanh((i - 1024) / 920))
     master.connect(limiter).connect(context.destination)
+    world = context.createGain()
+    world.connect(master)
+    voice = context.createAnalyser()
+    voice.fftSize = voiceSamples.length
     noise = context.createBuffer(1, context.sampleRate * 3, context.sampleRate)
     const data = noise.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
@@ -172,6 +180,15 @@ export function preloadRadio(clip: string) {
   if (context && !radioCache.has(clip)) loadRadio(clip).catch(() => {})
 }
 
+// 0–1 loudness of the radio voice right now, for animating the speaker's portrait.
+export function radioLevel() {
+  if (!voice) return 0
+  voice.getFloatTimeDomainData(voiceSamples)
+  let sum = 0
+  for (const x of voiceSamples) sum += x * x
+  return Math.min(1, Math.sqrt(sum / voiceSamples.length) * 5)
+}
+
 export function radioBusy() {
   return !!cancelRadio
 }
@@ -194,17 +211,19 @@ export function playRadio(clip: string, afterVictory: boolean, update: (seconds:
     source.onended = null
     if (source.buffer) source.stop()
     source.disconnect()
-    score?.bus.gain.setTargetAtTime(1, context.currentTime, .18)
+    world.gain.cancelScheduledValues(context.currentTime)
+    world.gain.setTargetAtTime(1, context.currentTime, .25)
     update(null)
   }
   loadRadio(clip, request.signal)
     .then(buffer => {
       if (request.signal.aborted) return
-      score?.bus.gain.setTargetAtTime(.32, context.currentTime, .05)
       source.buffer = buffer
       source.connect(master)
+      source.connect(voice)
       source.onended = stopRadio
       const at = Math.max(start, context.currentTime)
+      world.gain.setTargetAtTime(.3, at, .06)
       source.start(at)
       timer = window.setInterval(() => update(context.currentTime - at), 80)
     })
@@ -216,7 +235,7 @@ export function playRadio(clip: string, afterVictory: boolean, update: (seconds:
 type Envelope = { delay?: number; attack?: number; hold?: number; q?: number; at?: number; bus?: GainNode }
 
 function play(type: 'sine' | 'triangle' | 'bandpass' | 'lowpass', from: number, to: number,
-  duration: number, level: number, { delay = 0, attack = .002, hold = 0, q = .7, at = context.currentTime, bus = master }: Envelope = {}) {
+  duration: number, level: number, { delay = 0, attack = .002, hold = 0, q = .7, at = context.currentTime, bus = world }: Envelope = {}) {
   const start = at + delay
   const end = start + duration
   const gain = context.createGain()
@@ -326,7 +345,7 @@ function hall(bus: GainNode) {
   tail.buffer = impulse
   const wet = context.createGain()
   wet.gain.value = .23
-  bus.connect(tail).connect(wet).connect(master)
+  bus.connect(tail).connect(wet).connect(world)
 }
 
 function musicStep(index: number, at: number, tick: number, bus: GainNode, boss: boolean) {
@@ -376,7 +395,7 @@ export function setMusic(mode: Music): void {
   }
   if (mode === 'off') return
   const bus = context.createGain()
-  bus.connect(master)
+  bus.connect(world)
   if (mode === 'title') hall(bus)
   bus.gain.value = 0
   bus.gain.setTargetAtTime(1, now, .12)
@@ -428,7 +447,7 @@ function detonate(scale: number, level: number, delay: number, pan: number) {
   gain.gain.value = level
   const stereo = context.createStereoPanner()
   stereo.pan.value = pan
-  source.connect(gain).connect(stereo).connect(master)
+  source.connect(gain).connect(stereo).connect(world)
   source.start(context.currentTime + delay)
 }
 
