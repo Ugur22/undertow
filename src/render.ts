@@ -9,7 +9,7 @@ import { drawLandscape } from './ocean'
 import { bombCapacity, stages, type Stage } from './campaign'
 import {
   beamLine, swarmReticles, collapseRing, converge, eclipseArc, eclipseField, fireball, glow, gravityWell, hyperDuration, nuclearBlast,
-  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate, citadel, mortarShell, contrail, runMark, ripCurrent,
+  nukeDuration, nukeFlash, plume, railBeam, rotor, smokePuff, tollGate, citadel, mortarShell, contrail, runMark, ripCurrent, uplinks, bossShield, openCore, rewindOverlay,
 } from './effects'
 
 export const rail = 16
@@ -141,6 +141,16 @@ export class FlightView {
       case 'topple':
         this.shake = Math.max(this.shake, 6)
         for (let i = 0; i < 5; i++) this.burst(x + (i - 2) * 6, y - 30 + i * 15, 22, .5, undefined, i * .06)
+        break
+      case 'cut':
+        this.effects.push({ ...project({ x, y }), size: 34, duration: .3, life: .3, repair: true })
+        break
+      case 'rewind':
+        this.effects.push({ ...project({ x, y }), size: 110, duration: .45, life: .45, repair: true })
+        break
+      case 'shatter':
+        this.shake = Math.max(this.shake, 5)
+        this.effects.push({ ...project({ x, y }), size: 130, duration: .5, life: .5, repair: true })
         break
       case 'deflect':
         this.effects.push({ ...project({ x, y }), size: 9, duration: .12, life: .12, repair: true })
@@ -664,6 +674,8 @@ export class FlightView {
     if (game.well) gravityWell(ctx, game.well, reducedMotion.matches)
     if (game.tollGate) tollGate(ctx, game.tollGate, time, reducedMotion.matches)
     if (game.tide) ripCurrent(ctx, game.tide, (x, y) => game.drift(x, y), time, reducedMotion.matches)
+    const boss = enemies.find(e => e.kind === 'boss')
+    if (game.uplink && boss) uplinks(ctx, game.uplink, link => game.linkArmed(link), boss.age, time, reducedMotion.matches)
     if (game.stage?.terrain === 'hills') citadel(ctx, game.barriers, game.rubble, game.enemies.find(e => e.kind === 'boss')?.age ?? 0, time, reducedMotion.matches)
     for (const item of game.pickups) {
       const { x, y } = project(item)
@@ -770,10 +782,15 @@ export class FlightView {
         }
       }
     }
+    if (boss?.armored && game.stage?.terrain === 'city') bossShield(ctx, boss.x, boss.y, '#35e6ff', time, reducedMotion.matches)
+    if (boss && game.tape) {
+      if (game.tape.rewinding) openCore(ctx, boss.x, boss.y, time, reducedMotion.matches)
+      else bossShield(ctx, boss.x, boss.y, '#42ffb4', time, reducedMotion.matches)
+    }
     const raptor = game.enemies.find(e => e.kind === 'boss' && e.run && e.age < e.run.at)
     if (raptor?.run) runMark(ctx, raptor.run, raptor.age, time, reducedMotion.matches)
     for (const rail of game.rails) {
-      if (rail.segment) contrail(ctx, rail, time, reducedMotion.matches)
+      if (rail.contrail) contrail(ctx, rail, time, reducedMotion.matches)
       else railBeam(ctx, rail, reducedMotion.matches)
     }
     if (time - this.lastPuff >= .035) {
@@ -912,6 +929,7 @@ export class FlightView {
       }
       const { x, y } = project(shot)
       const heading = Math.atan2(-shot.vx * horizontal, shot.vy * vertical)
+      if (game.tape?.rewinding && shot.tape !== undefined) glow(ctx, '#ff3df0', x, y, 38)
       if (shot.guidance !== undefined || shot.weapon === 'missile') {
         ctx.save()
         ctx.translate(x, y)
@@ -978,6 +996,7 @@ export class FlightView {
         this.image('orb', x, y)
       }
     }
+    if (game.tape) rewindOverlay(ctx, game.tape, game.shots, time, reducedMotion.matches)
     ctx.restore()
     this.muzzle -= dt
     if (this.damage > 0) {

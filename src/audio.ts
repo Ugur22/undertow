@@ -605,6 +605,18 @@ export function sound(kind: Sound, pan = 0, heavy = false) {
     case 'mortar':
       detonate(pitch * .9, .55, 0, pan)
       break
+    case 'cut':
+      play('bandpass', 4600, 380, .16, .42, { q: 5 })
+      play('triangle', 920, 210, .2, .2)
+      break
+    case 'rewind':
+      play('bandpass', 420, 5200, .6, .42, { attack: .42, q: 6 })
+      play('triangle', 130, 880, .6, .2, { attack: .4 })
+      break
+    case 'shatter':
+      play('bandpass', 6200, 900, .5, .5, { q: 3 })
+      play('sine', 660, 82, .55, .34)
+      break
     case 'topple':
       detonate(.58, .8, 0, pan)
       play('lowpass', 420, 60, .9, .42, { hold: .2 })

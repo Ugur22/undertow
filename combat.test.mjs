@@ -242,7 +242,7 @@ test('the vortex swallows distant enemies and hostile shots but leaves player, r
 })
 
 test('bosses resist the pull and take one collapse hit, with no rails hanging over the player', () => {
-  const game = new Combat('slug', stages[4], { ...readPilot('campaign'), horizon: true })
+  const game = new Combat('slug', undefined, { ...readPilot('campaign'), horizon: true })
   const boss = { ...opponent('boss'), hp: 200, maxHp: 550 }
   game.enemies.push(boss)
   tick(game)
@@ -967,39 +967,30 @@ test('hunter missiles steer toward the player then stop tracking at close range'
 })
 
 test('each boss activates a distinct second phase at half hull and an overdrive third phase at quarter hull', () => {
-  const phaseTwo = [[1, 0], [0, 2], [2, 1], [3, 0], [3, 2], [3, 1]]
-  const phaseThree = [[2, 0], [0, 3], [2, 2], [3, 1], [4, 2], [5, 1]]
   for (const [index, stage] of stages.entries()) {
     if (index > 0) assert.ok(stage.hp > stages[index - 1].hp)
-    // Redesigned bosses have their own phase tests below.
-    if (['strait', 'hills', 'valley', 'reef'].includes(stage.terrain)) continue
-    const game = new Combat('slug', stage)
-    const boss = opponent('boss')
-    game.enemies.push(boss)
-    tick(game)
-    assert.equal(boss.nextSpecial, undefined)
-    boss.hp = 50
-    tick(game)
-    assert.ok(boss.nextSpecial > boss.age)
-    const phaseTwoCooldown = boss.nextSpecial - boss.age
-    assert.deepEqual([game.rails.length, game.shots.filter(s => s.guidance).length], phaseTwo[index], stage.place)
-    if (stage.terrain === 'hills') assert.equal(new Set(game.rails.map(r => r.countdown)).size, 3)
-    const next = boss.nextSpecial
-    tick(game)
-    assert.equal(boss.nextSpecial, next)
-
-    const overdriveGame = new Combat('slug', stage)
-    const critical = { ...opponent('boss'), hp: 25 }
-    overdriveGame.enemies.push(critical)
-    tick(overdriveGame)
-    const phaseThreeCooldown = critical.nextSpecial - critical.age
-    assert.deepEqual(
-      [overdriveGame.rails.length, overdriveGame.shots.filter(s => s.guidance).length],
-      phaseThree[index],
-      stage.place + ' overdrive',
-    )
-    assert.ok(phaseThreeCooldown < phaseTwoCooldown, stage.place + ' faster overdrive cycle')
   }
+  // Campaign bosses have their own phase tests below; this covers the arcade Dreadnought.
+  const game = new Combat('slug')
+  const boss = opponent('boss')
+  game.enemies.push(boss)
+  tick(game)
+  assert.equal(boss.nextSpecial, undefined)
+  boss.hp = 50
+  tick(game)
+  assert.ok(boss.nextSpecial > boss.age)
+  const phaseTwoCooldown = boss.nextSpecial - boss.age
+  assert.deepEqual([game.rails.length, game.shots.filter(s => s.guidance).length], [2, 1])
+  const next = boss.nextSpecial
+  tick(game)
+  assert.equal(boss.nextSpecial, next)
+
+  const overdriveGame = new Combat('slug')
+  const critical = { ...opponent('boss'), hp: 25 }
+  overdriveGame.enemies.push(critical)
+  tick(overdriveGame)
+  assert.deepEqual([overdriveGame.rails.length, overdriveGame.shots.filter(s => s.guidance).length], [3, 2])
+  assert.ok(critical.nextSpecial - critical.age < phaseTwoCooldown)
 })
 
 test('a moving boss aims through the original target without chasing a dodge', () => {
@@ -1019,19 +1010,19 @@ test('a moving boss aims through the original target without chasing a dodge', (
   }
 })
 
-test('all three Nightfall beams stay on their gun ports while the boss moves', () => {
-  const game = new Combat('slug', stages[4])
-  const boss = { ...opponent('boss'), hp: 50 }
+test('all three Dreadnought beams stay on their gun ports while the boss moves', () => {
+  const game = new Combat('slug')
+  const boss = { ...opponent('boss'), hp: 25 }
   game.enemies.push(boss)
   for (let i = 0; i < 130; i++) {
     tick(game)
     assert.equal(game.rails.length, 3)
     for (const [j, rail] of game.rails.entries()) {
       const { x, y, ux, uy } = railPath(rail)
-      assert.equal(x, (boss.x + [-59, 0, 59][j]) * horizontal)
+      assert.equal(x, (boss.x + [59, 0, -59][j]) * horizontal)
       assert.equal(y, boss.y * vertical + (j === 1 ? 54 : 31))
       const aimX = x + (536 * vertical - y) * ux / uy
-      assert.ok(Math.abs(aimX - [150, 240, 330][j] * horizontal) < .001)
+      assert.ok(Math.abs(aimX - [240, 174, 108][j] * horizontal) < .001)
     }
   }
 })
@@ -1226,7 +1217,12 @@ function fly(game, reaction = 10, noise = 0, seed = 1, evade = true) {
       next += noise ? Math.max(1, Math.round(reaction * (.7 + random() * .6))) : reaction
       const p = game.player
       const boss = game.enemies.find(e => e.kind === 'boss' && e.y > 0)
-      const target = boss ?? game.enemies.filter(e => e.y > -10 && e.y < p.y - 35).sort((a, b) => b.y - a.y)[0]
+      // While Nightfall is shielded, the way to hurt him is to fly through his nearest safe uplink.
+      const wire = boss?.armored && game.uplink?.links
+        .filter(l => !l.cut && !game.linkArmed(l))
+        .map(({ head, anchor }) => ({ x: head.x + (anchor.x - head.x) * (p.y - head.y) / (anchor.y - head.y) }))
+        .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0]
+      const target = wire || (boss ?? game.enemies.filter(e => e.y > -10 && e.y < p.y - 35).sort((a, b) => b.y - a.y)[0])
       if (!evade) {
         const delta = (target?.x ?? 240) - p.x + (random() * 2 - 1) * noise
         dx = Math.abs(delta) > 17 ? Math.sign(delta) : 0
@@ -1414,8 +1410,6 @@ test('every campaign boss flies a distinct trajectory, uses unique Raptor weapon
   assert.equal(new Set(signatures).size, stages.length)
   assert.equal(railThemes.get('strait'), 'crimson')
   assert.equal(railThemes.get('hills'), 'amber')
-  assert.equal(railThemes.get('city'), 'violet')
-  assert.equal(railThemes.get('lake'), 'jade')
 })
 
 test('chasing targets blindly without dodging enemy fire cannot clear Istanbul', () => {
@@ -1895,4 +1889,242 @@ test('Riptide opposes two bands in phase two, then opens a rip that feeds a beam
   assert.equal(beams()[0].target.x, 240)
   for (let i = 0; i < 120 * 8; i++) idle(game)
   assert.ok(game.tide.rip)
+})
+
+const nightfall = (hp = 1180, bombs = 0) => {
+  const game = new Combat('slug', stages[4], { ...readPilot('campaign'), bombs })
+  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 1180, nextVolley: Infinity }
+  game.enemies.push(boss)
+  // Keep escorts and seekers out so only the uplinks can touch the jet.
+  game.bossEscort = game.bossSpecial = () => {}
+  game.waves.length = 0
+  game.invincible = 1000
+  game.player.x = 140
+  while (!game.uplink) idle(game)
+  return { game, boss, links: () => game.uplink.links }
+}
+const wireX = (game, { head, anchor }) => head.x + (anchor.x - head.x) * (game.player.y - head.y) / (anchor.y - head.y)
+const riseLinks = game => { for (let i = 0; i < 120 * .85; i++) idle(game) }
+const cutLinks = game => {
+  for (let i = 0; i < 120 * 10 && game.uplink.links.some(l => !l.cut); i++) {
+    const safe = game.uplink.links.find(l => !l.cut && !game.linkArmed(l))
+    game.player.x = safe ? wireX(game, safe) : 140
+    idle(game)
+  }
+}
+
+test('Nightfall stays shielded until the jet has flown through every uplink', () => {
+  const { game, boss, links } = nightfall()
+  riseLinks(game)
+  for (let i = 0; i < 60; i++) {
+    game.player.x = 140
+    fire(game)
+  }
+  assert.ok(boss.armored)
+  assert.ok(links().every(l => !l.cut))
+  game.player.x = wireX(game, links()[0])
+  idle(game)
+  assert.deepEqual(links().map(l => !!l.cut), [true, false])
+  assert.ok(game.events.some(e => e.kind === 'cut'))
+  assert.ok(boss.armored)
+  cutLinks(game)
+  assert.equal(boss.armored, false)
+  const { hp } = boss
+  for (let i = 0; i < 120; i++) {
+    game.player.x = boss.x
+    fire(game)
+  }
+  assert.ok(boss.hp < hp)
+})
+
+test('an uplink that is still rising cannot be cut', () => {
+  const { game, links } = nightfall()
+  for (let i = 0; i < 60; i++) {
+    game.player.x = wireX(game, links()[0])
+    idle(game)
+  }
+  assert.ok(links().every(l => !l.cut))
+  for (let i = 0; i < 60; i++) {
+    game.player.x = wireX(game, links()[0])
+    idle(game)
+  }
+  assert.ok(links()[0].cut)
+})
+
+test('a live uplink cannot be cut and burns whoever sits on it when it fires', () => {
+  const { game, links } = nightfall()
+  while (!links().some(l => game.linkArmed(l))) idle(game)
+  const live = links().find(l => game.linkArmed(l))
+  game.invincible = 0
+  while (live.rail.countdown > 0) {
+    assert.equal(game.hp, 100)
+    game.player.x = wireX(game, live)
+    idle(game)
+  }
+  for (let i = 0; i < 20; i++) {
+    game.player.x = wireX(game, live)
+    idle(game)
+  }
+  assert.equal(game.hp, 84)
+  assert.ok(!live.cut)
+})
+
+test('a nuke disarms a live uplink, which can then be cut', () => {
+  const { game, links } = nightfall(1180, 1)
+  while (!links().some(l => game.linkArmed(l))) idle(game)
+  const live = links().find(l => game.linkArmed(l))
+  live.rail.countdown = live.rail.warning = 5
+  game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: true })
+  while (game.bomb) idle(game)
+  assert.ok(!game.linkArmed(live))
+  game.player.x = wireX(game, live)
+  idle(game)
+  assert.ok(live.cut)
+})
+
+test('Nightfall raises more uplinks each phase and always leaves one safe while several stand', () => {
+  for (const [hp, count, open] of [[1180, 2, 9], [590, 3, 8.5], [290, 4, 8]]) {
+    const { game, boss, links } = nightfall(hp)
+    assert.equal(links().length, count)
+    let armed = 0
+    for (let i = 0; i < 120 * 12; i++) {
+      game.player.x = 140
+      game.player.y = 330
+      idle(game)
+      const standing = links().filter(l => !l.cut)
+      const live = standing.filter(l => game.linkArmed(l)).length
+      armed = Math.max(armed, live)
+      if (standing.length > 1) assert.ok(live < standing.length)
+    }
+    assert.equal(armed, count === 4 ? 2 : 1)
+    game.player.y = 536
+    cutLinks(game)
+    assert.equal(boss.armored, false)
+    const { age } = boss
+    while (!boss.armored) idle(game)
+    assert.ok(Math.abs(boss.age - age - open) < .05)
+    assert.equal(links().length, count)
+    assert.ok(links().every(l => !l.cut))
+  }
+})
+
+const echo = (hp = 1280, gear) => {
+  const game = new Combat('slug', stages[5], gear)
+  game.waves.length = 0
+  const boss = { ...opponent('boss'), y: -59, age: 0, hp, maxHp: 1280, nextVolley: 2.2 }
+  game.enemies.push(boss)
+  game.invincible = 1000
+  return { game, boss }
+}
+const recorded = game => game.shots.filter(s => s.tape !== undefined)
+
+test('Echo is armored while he records and only opens his core for the rewind', () => {
+  const { game, boss } = echo()
+  while (boss.age < 2.3) idle(game)
+  assert.ok(!boss.armored)
+  while (!game.tape) idle(game)
+  game.player.x = 240
+  for (let i = 0; i < 120 * 14; i++) {
+    game.player.x = boss.x
+    const { hp } = boss
+    fire(game)
+    assert.equal(!boss.armored, game.tape.rewinding)
+    if (boss.hp < hp) assert.ok(game.tape.rewinding)
+  }
+  assert.ok(boss.hp < 1280)
+})
+
+test('recorded rounds retrace their path into the guns, some from below the screen, while Echo flies his own path back', () => {
+  const { game, boss } = echo()
+  const path = []
+  while (!recorded(game).length) {
+    idle(game)
+    if (game.tape) path.push({ t: game.tape.t, x: boss.x })
+  }
+  const [round] = recorded(game)
+  const start = { x: round.x, y: round.y }
+  while (!game.tape.rewinding) {
+    path.push({ t: game.tape.t, x: boss.x })
+    idle(game)
+  }
+  const { vx, vy } = round
+  assert.ok(vy < 0)
+  assert.ok(recorded(game).some(s => s.y > 658))
+  let nearest = Infinity
+  while (game.tape.rewinding) {
+    const then = path.reduce((a, b) => Math.abs(a.t - game.tape.t) < Math.abs(b.t - game.tape.t) ? a : b)
+    assert.ok(Math.abs(then.x - boss.x) < 2)
+    if (game.shots.includes(round)) nearest = Math.hypot(round.x - start.x, round.y - start.y)
+    assert.deepEqual([round.vx, round.vy], [vx, vy])
+    idle(game)
+  }
+  assert.ok(nearest < 6)
+  assert.equal(recorded(game).length, 0)
+})
+
+test('a phase two rail burns again in violet on the line it was recorded on', () => {
+  const { game } = echo(600)
+  const strikes = { jade: [], violet: [] }
+  while (!game.tape) idle(game)
+  while (!game.tape.rewinding || game.tape.t > .1) {
+    idle(game)
+    if (game.events.some(e => e.kind === 'rail')) {
+      const rail = game.rails.find(r => r.countdown <= 0)
+      const { x, ux, uy } = railPath(rail)
+      strikes[rail.tint].push({ x, slope: ux / uy, t: game.tape.t, warning: rail.warning })
+    }
+  }
+  assert.equal(strikes.jade.length, 1)
+  assert.equal(strikes.violet.length, 1)
+  const [first, second] = [strikes.jade[0], strikes.violet[0]]
+  assert.ok(Math.abs(first.t - second.t) < .05)
+  assert.ok(Math.abs(first.x - second.x) < 6)
+  assert.ok(Math.abs(first.slope - second.slope) < .03)
+  assert.equal(second.warning, first.warning)
+})
+
+test('in overdrive Echo records more rails and fires live sabots over the rewind', () => {
+  const { game } = echo(300)
+  while (!game.tape) idle(game)
+  while (!game.tape.rewinding) idle(game)
+  assert.ok(game.tape.cues.length + game.rails.filter(r => r.tint === 'violet').length >= 3)
+  let live = false
+  while (game.tape.rewinding) {
+    idle(game)
+    live ||= game.shots.some(s => s.kind === 'orb' && s.tape === undefined && s.weapon === 'sabot' && s.vy > 0)
+  }
+  assert.ok(live)
+})
+
+test('a nuke wipes the tape, so nothing it cleared comes back in the rewind', () => {
+  const { game, boss } = echo(600, { ...readPilot('campaign'), bombs: 1 })
+  while (!game.tape || game.tape.t < .9) idle(game)
+  assert.ok(recorded(game).length && game.tape.cues.length)
+  game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: true })
+  while (game.bomb) idle(game)
+  assert.equal(boss.hp, 568)
+  assert.equal(game.tape.cues.length, 0)
+  assert.equal(recorded(game).length, 0)
+  while (!game.tape.rewinding) idle(game)
+  while (game.tape.rewinding) {
+    idle(game)
+    assert.ok(game.rails.every(r => r.tint !== 'violet'))
+  }
+})
+
+test('the Horizon and Eclipse take recorded rounds for good', () => {
+  const { game } = echo(1280, { ...readPilot('campaign'), horizon: true })
+  while (!game.tape || game.tape.t < 1.5) idle(game)
+  game.step(1 / 120, { dx: 0, dy: 0, fire: false, bomb: false, horizon: true })
+  while (game.well) idle(game)
+  assert.equal(recorded(game).length, 0)
+  const again = echo()
+  while (!again.game.tape?.rewinding) idle(again.game)
+  const round = recorded(again.game).find(s => s.y < 600 && s.y > 100 && s.x > 40 && s.x < 440)
+  again.game.loadout = 'eclipse'
+  again.game.player.x = round.x
+  again.game.player.y = round.y
+  fire(again.game)
+  assert.ok(again.game.eclipse.captured > 0)
+  assert.ok(!again.game.shots.includes(round))
 })

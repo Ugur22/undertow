@@ -18,6 +18,8 @@ type Round = Projectile & {
   weapon?: HostileWeapon
   accel?: number
   maxSpeed?: number
+  // Seconds since Echo recorded this round; it runs back to zero during a rewind.
+  tape?: number
 }
 export type Shot = Round | SwarmShot
 export type Well = Point & { age: number }
@@ -67,6 +69,17 @@ export const currentSpeed = 95
 export const channelWidth = 52
 // An empty `next` announces the rip, which then holds for the rest of the fight.
 export type Tide = { dirs: number[]; prev: number[]; next?: number[]; flip: number; shifted: number; rip: boolean; age: number }
+// Nightfall's uplinks: he is shielded until the jet flies through every one, but a live (red) link is an armed rail.
+export type Link = { anchor: Point; head: Point; cut?: boolean; rail?: Rail }
+export type Uplink = { links: Link[]; raised: number; restore: number; nextLive: number; turn: number }
+export const linkRise = .8
+const linkAnchors = [[34, 446], [34, 240, 446], [34, 160, 320, 446]]
+// Echo's tape: he records while armored, then plays it backwards with his core open. A cue's `at` is when its rail fired.
+export type Tape = { t: number; rewinding: boolean; cues: { at: number; target: Point; gun: number }[] }
+export const tapeLength = 3.2
+export const rewindRate = .8
+export const rewindWarning = .6
+const cueWarning = .86
 export type TollGate = { open: number[]; next?: number[]; shift: number; warn: number; shifts: number; age: number }
 export type Rail = {
   boss: Enemy
@@ -81,9 +94,11 @@ export type Rail = {
   // A free rail starts here instead of at a boss gun; a segment rail ends at its target instead of the screen edge.
   from?: Point
   segment?: boolean
+  // Kestrel's contrail: a segment that burns as a fuse instead of charging like a beam.
+  contrail?: boolean
 }
 type CombatEvent = Point & {
-  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma' | 'enrage' | 'deflect' | 'mortar' | 'topple'
+  kind: 'shoot' | 'hit' | 'explode' | 'hurt' | 'release' | 'link' | 'ignite' | 'bomb' | 'hyper' | 'repair' | 'armor' | 'rocket' | 'boss' | 'laser' | 'tracker' | 'lance' | 'charge' | 'rail' | 'credit' | 'life' | 'revive' | 'capture' | 'eclipse' | 'intercept' | 'drones' | 'swarm' | 'spread' | 'salvo' | 'horizon' | 'collapse' | 'pod' | 'blaster' | 'plasma' | 'enrage' | 'deflect' | 'mortar' | 'topple' | 'cut' | 'shatter' | 'rewind'
   target?: Kind
   value?: number
   implosion?: boolean
@@ -611,6 +626,8 @@ export class Combat {
   tollGate?: TollGate
   rubble: Point[] = []
   tide?: Tide
+  uplink?: Uplink
+  tape?: Tape
   private playerVx = 0
   beams: Beam[] = []
   eclipse = { charge: 0, captured: 0, cooldown: 0, rechargeTime: eclipseCooldown }
@@ -756,7 +773,7 @@ export class Combat {
       if (rail.countdown <= -railDuration) return false
       if (rail.countdown > railCharge) return true
       const { x, y, ux, uy, length } = railPath(rail)
-      if (before > railCharge && !rail.segment) this.emit('charge', { x: x / horizontal, y: y / vertical })
+      if (before > railCharge && !rail.contrail) this.emit('charge', { x: x / horizontal, y: y / vertical })
       if (rail.countdown > 0) return true
       if (before > 0) this.emit('rail', { x: x / horizontal, y: y / vertical })
       const dx = p.x * horizontal - x, dy = p.y * vertical - y
@@ -809,6 +826,8 @@ export class Combat {
       this.tollGate = undefined
       this.rubble.length = 0
       this.tide = undefined
+      this.uplink = undefined
+      this.tape = undefined
       this.resetSwarm()
       this.well = undefined
       this.bomb = undefined
@@ -1326,7 +1345,7 @@ export class Combat {
     const lunge = rage * 10
     const entry = Math.min(1, (t * 88) / 167)
     const sweep = Math.max(0, t - 2)
-    const paced = e.phase = sweep > 0 ? (e.phase ?? 0) + dt * pace : 0
+    const paced = e.phase = sweep > 0 ? (e.phase ?? 0) + dt * pace * (this.tape?.rewinding ? -rewindRate : 1) : 0
     const terrain = this.stage?.terrain
     if (terrain === 'strait') {
       // Gatekeeper parks over the open gate and moves with the warning lamps, so he arrives as it opens.
@@ -1358,6 +1377,7 @@ export class Combat {
       const u = paced * .71
       e.x = 240 + 140 * Math.sin(u) ** 3
       e.y = -59 + entry * (158 + lunge) + 35 * Math.sin(u) ** 2
+      this.advanceTape(e, dt)
     } else if (terrain === 'city') {
       // Nightfall: crisp autonomous vector-slides between tactical overwatch nodes.
       const u = paced * .78
@@ -1365,6 +1385,7 @@ export class Combat {
       e.x = clamp(240 + 118 * vector, 96, 384)
       const hover = sweep > 0 ? Math.cos(u * 2) * 14 : 0
       e.y = -59 + entry * (165 + lunge) + hover
+      this.advanceUplink(e, level)
     } else {
       // Dreadnought (Arcade): heavy multi-engine warship sweep.
       const feint = Math.sin(sweep * 1.5) * .35
@@ -1382,9 +1403,40 @@ export class Combat {
     }
   }
 
-  // Nukes and the Horizon cancel pending strikes, including a column that was about to be brought down.
+  private advanceTape(e: Enemy, dt: number) {
+    if (e.age < 2.4) return
+    const tape = this.tape ??= { t: 0, rewinding: false, cues: [] }
+    if (!tape.rewinding) {
+      e.armored = true
+      tape.t += dt
+      if (tape.t < tapeLength) return
+      tape.rewinding = true
+      e.armored = false
+      for (const s of this.shots) {
+        if (s.kind !== 'orb' || s.tape === undefined) continue
+        s.vx *= -rewindRate
+        s.vy *= -rewindRate
+      }
+      this.emit('rewind', e)
+      return
+    }
+    tape.t -= dt * rewindRate
+    // Echo retraces his own path, so the same gun and target put each rail back on the line it first burned.
+    if (!this.well) tape.cues = tape.cues.filter(({ at, target, gun }) => {
+      if (tape.t > at + cueWarning * rewindRate) return true
+      this.rails.push({ boss: e, target, gun, warning: cueWarning, countdown: cueWarning, tint: 'violet' })
+      return false
+    })
+    if (tape.t > 0) return
+    this.shots = this.shots.filter(s => s.kind !== 'orb' || s.tape === undefined)
+    this.tape = { t: 0, rewinding: false, cues: [] }
+    e.armored = true
+  }
+
+  // Nukes and the Horizon cancel pending strikes, including a column that was about to be brought down and Echo's recorded rails.
   private cancelRails() {
     this.rails.length = 0
+    if (this.tape) this.tape.cues.length = 0
     for (const b of this.barriers) b.doomed = undefined
   }
 
@@ -1420,7 +1472,7 @@ export class Combat {
     const fuse = [1.25, 1.05, .9][level]
     if (!e.trail) e.trail = { ...run.from }
     if (Math.hypot(x - e.trail.x, y - e.trail.y) >= 34 || u === 1) {
-      this.rails.push({ boss: e, from: e.trail, target: { x, y }, segment: true, gun: 0, halfWidth: 9, damage: 14,
+      this.rails.push({ boss: e, from: e.trail, target: { x, y }, segment: true, contrail: true, gun: 0, halfWidth: 9, damage: 14,
         warning: fuse, countdown: fuse, tint: 'amber' })
       e.trail = { x, y }
     }
@@ -1462,6 +1514,55 @@ export class Combat {
       tide.shifted = tide.age
       tide.flip = tide.age + (level ? 3.6 : 3.2)
     }
+  }
+
+  linkArmed(link: Link) { return !!link.rail && this.rails.includes(link.rail) }
+
+  private advanceUplink(e: Enemy, level: number) {
+    if (e.age < 2.4) return
+    const net = this.uplink ??= { links: [], raised: 0, restore: 0, nextLive: 0, turn: 0 }
+    if (net.links.every(link => link.cut)) {
+      if (e.age < net.restore) return
+      net.links = linkAnchors[level].map(x => ({ anchor: { x, y: 612 }, head: { x: e.x, y: e.y } }))
+      net.raised = e.age
+      net.nextLive = e.age + linkRise + 1.4
+      e.armored = true
+    }
+    // Armed rails share these points, so a live wire stays on his hull while he slides.
+    for (const { head } of net.links) {
+      head.x = e.x
+      head.y = e.y + 48
+    }
+    if (e.age < net.raised + linkRise) return
+    const p = this.player
+    for (const link of net.links) {
+      if (link.cut || this.linkArmed(link)) continue
+      const { head, anchor } = link
+      const dx = (anchor.x - head.x) * horizontal, dy = (anchor.y - head.y) * vertical
+      const px = (p.x - head.x) * horizontal, py = (p.y - head.y) * vertical
+      const length = Math.hypot(dx, dy)
+      if (Math.abs(px * dy - py * dx) / length > 14 || (px * dx + py * dy) / length > length + 14 || px * dx + py * dy < 0) continue
+      link.cut = true
+      this.emit('cut', p)
+    }
+    const standing = net.links.filter(link => !link.cut)
+    if (!standing.length) {
+      e.armored = false
+      net.restore = e.age + [9, 8.5, 8][level]
+      this.emit('shatter', e)
+      return
+    }
+    if (this.well || e.age < net.nextLive) return
+    // Always leave one link safe to cut, unless it is the last one and has to be timed.
+    const live = Math.min(level === 2 ? 2 : 1, Math.max(1, standing.length - 1))
+    const warning = [1.15, 1, .95][level]
+    for (let i = 0; i < live; i++) {
+      const link = standing[net.turn++ % standing.length]
+      link.rail = { boss: e, from: link.head, target: link.anchor, segment: true, gun: 0, halfWidth: 10, damage: 16,
+        warning, countdown: warning, tint: 'crimson' }
+      this.rails.push(link.rail)
+    }
+    net.nextLive = e.age + [2.8, 2.5, 2.6][level]
   }
 
   private advanceCitadel(e: Enemy) {
@@ -1571,10 +1672,9 @@ export class Combat {
     const terrain = stage?.terrain
     const tint: RailTint = terrain === 'reef' ? 'cyan'
       : terrain === 'hills' ? 'amber'
-      : terrain === 'city' ? 'violet'
       : terrain === 'lake' ? 'jade'
       : 'crimson'
-    const margin = terrain === 'city' || terrain === 'lake' ? 90 : terrain === 'reef' ? 48 : 0
+    const margin = terrain === 'lake' ? 90 : 0
     const x = clamp(this.player.x, 26 + margin, 454 - margin)
     const pair = () => {
       for (const side of [-1, 1]) this.missile(e.x + side * 60, e.y + 35, side)
@@ -1625,25 +1725,26 @@ export class Combat {
         e.nextSpecial = e.age + (overdrive ? 3.4 : 4.4)
         break
       }
-      case 'lake':
-        rail(0, .86)
-        for (const side of [-1, 1]) {
-          rail(side * 88, .86, .5)
-          if (overdrive) rail(side * 46, .86, .94)
+      case 'lake': {
+        // Only rails that fire before the tape runs out can be recorded.
+        const tape = this.tape
+        const lag = overdrive ? .35 : 0
+        if (!tape || tape.rewinding || tape.t + cueWarning + lag >= tapeLength) {
+          e.nextSpecial = e.age + .15
+          break
         }
-        this.missile(e.x, e.y + 35, 0)
-        e.nextSpecial = e.age + (overdrive ? 2.45 : 2.7)
+        for (const [offset, delay] of overdrive ? [[0, 0], [count % 2 ? 88 : -88, lag]] : [[0, 0]]) {
+          rail(offset, cueWarning, delay)
+          const { target, gun } = this.rails[this.rails.length - 1]
+          tape.cues.push({ at: tape.t + cueWarning + delay, target, gun })
+        }
+        e.nextSpecial = e.age + (overdrive ? 1.7 : 3)
         break
+      }
       case 'city':
+        // Nightfall's shield does the work; the seekers just keep the jet moving through his wires.
         pair()
-        if (overdrive) {
-          for (const offset of [-90, 0, 90]) rail(offset, .84)
-          rail(count % 2 ? -45 : 45, .84, .46, count % 2 ? -59 : 59)
-          e.nextSpecial = e.age + 2.25
-        } else {
-          for (const offset of [-90, 0, 90]) rail(offset, .85)
-          e.nextSpecial = e.age + 2.45
-        }
+        e.nextSpecial = e.age + (overdrive ? 3.4 : 4.2)
         break
       default:
         if (overdrive) {
@@ -1668,7 +1769,6 @@ export class Combat {
     const y = e.y + 35
     e.nextVolley = e.age + (overdrive ? .56 : enraged ? .68 : .84)
     const aim = Math.atan2(this.player.x - e.x, this.player.y - y)
-    const canLaser = !enraged && !this.well && !this.rails.length
     switch (this.stage?.terrain) {
       case 'strait': {
         // Gatekeeper fires through his own gate: the shutters swallow whatever misses the open lane.
@@ -1733,35 +1833,42 @@ export class Combat {
         return
       }
       case 'lake': {
-        e.nextVolley = e.age + (overdrive ? .53 : enraged ? .62 : .74)
+        const tape = this.tape
+        if (!tape) {
+          e.nextVolley = Math.max(e.age + .1, 2.5)
+          return
+        }
+        if (tape.rewinding) {
+          // Overdrive adds a live shot over the replay; it carries no tape, so it flies on.
+          if (overdrive) this.fan(e.x, y + 9, aim, 2, .19, 236, 'sabot')
+          e.nextVolley = e.age + Math.min(overdrive ? 1.2 : Infinity, tape.t / rewindRate + .2)
+          return
+        }
+        e.nextVolley = e.age + (overdrive ? .56 : enraged ? .64 : .74)
+        const recorded = this.shots.length
         const side = phase % 2 ? 1 : -1
         this.fan(e.x + side * 59, y, aim - side * .14, overdrive ? 5 : 4, .21, 220, 'energy')
         this.fan(e.x - side * 59, y, side * .34, 3, .26, 176, 'pulse')
         if (phase % 4 === 2) this.fan(e.x, y + 9, aim, 2, .19, 256, 'sabot')
-        if (canLaser && phase === 4) {
-          this.rails.push({ boss: e, target: { ...this.player }, gun: 0, warning: .95, countdown: .95, tint: 'jade' })
-        }
+        for (const s of this.shots.slice(recorded)) if (s.kind === 'orb') s.tape = 0
         return
       }
       case 'city': {
-        // Nightfall: AIM Missiles, Dumbfire Rocket Pods, Tsunami Pulses, Ion-Blasters, and Command Lasers.
-        e.nextVolley = e.age + (overdrive ? .58 : enraged ? .68 : .8)
-        if (canLaser && phase === 5) {
-          for (const side of [-1, 1]) {
-            this.rails.push({
-              boss: e,
-              target: { x: clamp(this.player.x + side * 72, 34, 446), y: this.player.y },
-              gun: side * 59,
-              halfWidth: 12,
-              damage: 16,
-              warning: .92,
-              countdown: .92,
-              tint: 'violet',
-            })
+        // Nightfall: sparse fire while his links hold, the full arsenal once the shield is down and he can be hurt.
+        if (e.armored) {
+          e.nextVolley = e.age + (overdrive ? .78 : enraged ? .88 : 1)
+          if (e.volleys % 3 === 2) {
+            this.fan(e.x, y + 12, (phase % 2 ? 1 : -1) * .1, overdrive ? 8 : 6, .26, 180, 'pulse')
+          } else {
+            const bay = e.x + (e.volleys % 2 ? 60 : -60)
+            this.fan(bay, y, Math.atan2(this.player.x - bay, this.player.y - y), 2, .2, 224, 'energy')
+            this.emit('blaster', e)
           }
+          return
         }
-        if (phase % (enraged ? 4 : 3) === 0) this.missile(e.x, y, 0)
-        if (phase < 3) {
+        e.nextVolley = e.age + (overdrive ? .62 : enraged ? .7 : .8)
+        if (phase % 4 === 0) this.missile(e.x, y, 0)
+        if (phase % 2 === 0) {
           for (const side of [-1, 1]) {
             const bay = e.x + side * 60
             const bayAim = Math.atan2(this.player.x - bay, this.player.y - y)
@@ -1769,13 +1876,8 @@ export class Combat {
           }
           this.emit('pod', e)
           this.fan(e.x, y + 10, aim, 3, .22, 232, 'energy')
-        } else if (phase < 6) {
-          this.fan(e.x, y + 12, (phase - 4) * .11, overdrive ? 9 : 7, .22, 188, 'pulse')
         } else {
-          for (const side of [-1, 1]) {
-            this.fan(e.x + 60 * side, y, side * (phase === 6 ? -.42 : .24), overdrive ? 6 : 5, .2, 228, 'energy')
-          }
-          this.emit('blaster', e)
+          this.fan(e.x, y + 12, (phase - 4) * .06, overdrive ? 9 : 7, .22, 188, 'pulse')
         }
         return
       }
@@ -1808,6 +1910,10 @@ export class Combat {
     if (this.status !== 'playing') return false
     if (s.kind === 'swarm') return this.guideMissile(s, dt)
     if (s.kind === 'orb' && this.well) return !this.attract(this.well, s, dt, true)
+    if (s.kind === 'orb' && s.tape !== undefined && this.tape) {
+      s.tape += this.tape.rewinding ? -dt * rewindRate : dt
+      if (s.tape <= 0) return false
+    }
     if (s.kind === 'orb' && s.fuse !== undefined) {
       s.x += dt * s.vx
       s.y += dt * s.vy
@@ -1842,7 +1948,7 @@ export class Combat {
       s.x += dt * s.vx
     }
     s.y += dt * s.vy
-    if (s.x < -15 || s.x > 495 || s.y < -20 || s.y > 658) return false
+    if (s.x < -15 || s.x > 495 || s.y < -20 || s.y > 658) return s.kind === 'orb' && s.tape !== undefined
     if ((s.kind !== 'orb' || !s.lobbed) && this.barrierAt(s.x, s.y)) {
       if (s.kind !== 'orb') this.emit('deflect', s)
       return false

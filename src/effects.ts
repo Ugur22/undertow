@@ -3,6 +3,7 @@ import {
   railCharge, railDuration, railHalfWidth, railPath, vertical, type Combat, type RailTint,
   gateLanes, gateRow, laneWidth, type TollGate, type Barrier, type Shot, columnRow, mortarRadius,
   type Run, runPoint, type Tide, waterline, bandSplit, channelWidth, currentSpeed,
+  type Uplink, type Link, linkRise, type Tape, tapeLength, rewindWarning,
 } from './combat'
 
 const fireFrames: HTMLCanvasElement[] = []
@@ -754,6 +755,137 @@ export function ripCurrent(ctx: CanvasRenderingContext2D, tide: Tide, drift: Com
         const dir = next.length ? next[i] : x < width / 2 ? 1 : -1
         for (const step of [-14, 0, 14]) chevron(ctx, x + step, y, dir, 0, 12)
       }
+    }
+  }
+  ctx.restore()
+}
+
+// Nightfall's uplinks: cyan data lines to cut, red while they are live, a stub at the mast once severed.
+export function uplinks(ctx: CanvasRenderingContext2D, net: Uplink, armed: (link: Link) => boolean, age: number, time: number, reduced: boolean) {
+  const rise = Math.min(1, (age - net.raised) / linkRise)
+  ctx.save()
+  ctx.lineCap = 'round'
+  for (const link of net.links) {
+    const ax = link.anchor.x * horizontal, ay = link.anchor.y * vertical
+    const hx = link.head.x * horizontal, hy = link.head.y * vertical
+    const live = armed(link)
+    const color = link.cut ? '#3c5168' : live ? '#ff244c' : '#35e6ff'
+    ctx.fillStyle = '#0b1424'
+    ctx.fillRect(ax - 8, ay - 6, 16, 14)
+    ctx.fillStyle = color
+    ctx.fillRect(ax - 3, ay - 10, 6, 8)
+    if (link.cut) continue
+    glow(ctx, color, ax, ay - 6, 30)
+    const tx = ax + (hx - ax) * rise, ty = ay + (hy - ay) * rise
+    ctx.beginPath()
+    ctx.moveTo(ax, ay)
+    ctx.lineTo(tx, ty)
+    ctx.strokeStyle = color
+    ctx.globalAlpha = .28
+    ctx.lineWidth = 9
+    ctx.stroke()
+    // Still rising: drawn faint and dashed, because flying through it does nothing yet.
+    if (rise < 1) ctx.setLineDash([5, 8])
+    ctx.globalAlpha = rise < 1 ? .5 : .95
+    ctx.lineWidth = 2.5
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.globalAlpha = 1
+    if (rise < 1 || live) continue
+    ctx.fillStyle = '#eaffff'
+    for (let i = 0; i < 4; i++) {
+      const k = (i / 4 + (reduced ? 0 : time * .45)) % 1
+      ctx.fillRect(ax + (hx - ax) * k - 2, ay + (hy - ay) * k - 2, 4, 4)
+    }
+  }
+  ctx.restore()
+}
+
+// The shell around an armored boss, so a deflected burst never looks like a bug.
+export function bossShield(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, time: number, reduced: boolean) {
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.fillStyle = color + '1c'
+  ctx.globalAlpha = reduced ? .75 : .65 + .15 * Math.sin(time * 6)
+  ctx.lineWidth = 2.5
+  ctx.beginPath()
+  ctx.ellipse(x, y, 138, 60, 0, 0, tau)
+  ctx.fill()
+  ctx.stroke()
+  ctx.globalAlpha *= .5
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.ellipse(x, y, 130, 54, 0, 0, tau)
+  ctx.stroke()
+  ctx.restore()
+}
+
+// Echo's open core: the only time he can be hurt, so it outshines everything else on him.
+export function openCore(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, reduced: boolean) {
+  const beat = reduced ? .5 : (time * 1.6) % 1
+  ctx.save()
+  glow(ctx, '#ff3df0', x, y, 120)
+  glow(ctx, '#fff0ff', x, y, 40)
+  ctx.strokeStyle = '#ff9df6'
+  ctx.lineWidth = 2.5
+  ctx.globalAlpha = 1 - beat * .8
+  ctx.beginPath()
+  ctx.arc(x, y, 14 + beat * 34, 0, tau)
+  ctx.stroke()
+  ctx.restore()
+}
+
+// The tape bar fills while Echo records and drains as he rewinds; magenta washes the screen while time runs backwards.
+export function rewindOverlay(ctx: CanvasRenderingContext2D, tape: Tape, shots: Shot[], time: number, reduced: boolean) {
+  const width = 480 * horizontal, height = 640 * vertical
+  const pending = !tape.rewinding && tape.t > tapeLength - rewindWarning
+  ctx.save()
+  if (tape.rewinding) {
+    ctx.fillStyle = '#ff2fe01a'
+    ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = '#ff7df412'
+    const roll = reduced ? 0 : 8 - (time * 40) % 8
+    for (let y = roll; y < height; y += 8) ctx.fillRect(0, y, width, 2)
+  }
+  ctx.fillStyle = '#041124df'
+  ctx.fillRect(width / 2 - 112, 27, 224, 7)
+  ctx.fillStyle = tape.rewinding || pending ? '#ff5cf1' : '#42ffb4'
+  ctx.fillRect(width / 2 - 110, 29, 220 * Math.max(0, Math.min(1, tape.t / tapeLength)), 3)
+  if (tape.rewinding || (pending && (reduced || Math.floor(time * 8) % 2 === 0))) {
+    ctx.strokeStyle = '#ff5cf1'
+    ctx.lineWidth = pending ? 6 : 3
+    ctx.strokeRect(2, 2, width - 4, height - 4)
+    // Two left-pointing arrows: the rewind sign, on both sides so it stays in view.
+    for (const x of [34, width - 58]) {
+      for (const step of [0, 14]) {
+        ctx.beginPath()
+        ctx.moveTo(x + step, 58)
+        ctx.lineTo(x + step + 13, 49)
+        ctx.lineTo(x + step + 13, 67)
+        ctx.fill()
+      }
+    }
+  }
+  if (tape.rewinding) {
+    // Rounds that left the screen are on their way back; mark the edge just before they cross it.
+    for (const shot of shots) {
+      if (shot.kind !== 'orb' || shot.tape === undefined) continue
+      const { x, y, vx, vy } = shot
+      const wait = Math.max(x < 0 ? -x / vx : x > 480 ? (480 - x) / vx : 0, y > 640 ? (640 - y) / vy : 0)
+      if (wait <= 0 || wait > .9) continue
+      const ex = Math.max(0, Math.min(480, x + vx * wait)) * horizontal, ey = Math.min(640, y + vy * wait) * vertical
+      const size = 5 + 6 * (1 - wait / .9)
+      ctx.save()
+      ctx.translate(ex, ey)
+      ctx.rotate(Math.atan2(vy * vertical, vx * horizontal))
+      glow(ctx, '#ff3df0', 0, 0, size * 4)
+      ctx.fillStyle = '#ffd6fb'
+      ctx.beginPath()
+      ctx.moveTo(size * 1.6, 0)
+      ctx.lineTo(0, -size)
+      ctx.lineTo(0, size)
+      ctx.fill()
+      ctx.restore()
     }
   }
   ctx.restore()
