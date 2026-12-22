@@ -25,6 +25,18 @@ Open the local URL Vite prints in the terminal. Choose **Campaign** to start ove
 
 With the dev server running, open [the Istanbul preview](http://localhost:5173/?landscape=istanbul). Replace `istanbul` with `cappadocia`, `antalya`, `amman`, `dubai` or `van` to inspect another route. Press Play or drag the timeline to fly past each landmark and into the boss encounter.
 
+### Playtest a boss
+
+Open [the Antalya boss playtest](http://localhost:5173/?playtest=antalya) on the dev server to watch the autopilot fight Riptide. Use any of the six place names from the landscape preview to jump to that boss. The playtest uses a temporary pilot and leaves your saved progress intact.
+
+In the browser console, use `playtest.fly(false)` to take the controls. To inspect overdrive, run these commands while the boss is alive. Use `playtest.resume()` to continue afterward.
+
+```js
+playtest.freeze()
+playtest.phase(3)
+playtest.advance(0.5)
+```
+
 ## Screenshots
 
 | Lower Düden Falls · Antalya | Event Horizon · Dubai |
@@ -35,16 +47,27 @@ With the dev server running, open [the Istanbul preview](http://localhost:5173/?
 
 ## Campaign
 
-Fly through **Istanbul, Cappadocia, Antalya, Amman, Dubai and Van** with spoken Turkish radio briefings, debriefs and hangar banter from Karahan. Each boss changes tactics at half health and enters overdrive at quarter health. In Istanbul, Gatekeeper’s shutters stop your shots, so fire through the open gate. When his nose glows red, move.
+Karahan briefs you over the radio in Turkish before each mission and meets you back in the hangar. Each boss changes tactics at half hull and enters overdrive at quarter hull.
+
+| Mission | Boss | What to watch for |
+| --- | --- | --- |
+| Istanbul | Gatekeeper | Fire through the open gate. When his nose glows red, leave his firing lane. On the approach, staying near the top of the screen draws a mortar strike. |
+| Cappadocia | Kestrel | The marked path shows where he’ll fly and leave a burning trail. Dodge the run, then fire when he stops at the top. |
+| Antalya | Riptide | The current carries your jet and his shots sideways. Steer for the gap in each volley. If you stay directly below him, **BREAK AWAY** warns of a three-shot counterattack. |
+| Amman | Sandstorm | Duck behind a Citadel column between bursts. Mortars can reach behind cover, so leave the marked impact ring and move away from a glowing column before it falls. |
+| Dubai | Nightfall | Fly through cyan links to cut them and avoid live red links. The HUD counts each cut. When it reads **SHIELD DOWN · FIRE**, attack before the links return. |
+| Van | Echo | Echo aims at you while recording, then opens his core as his shots retrace their paths. Fire on **REWIND · FIRE**, watch for rounds returning from below, and follow him to the other side for the next recording. |
 
 - **Try a new weapon.** Bank left or right to aim your Wingman Drones, or keep firing to launch Swarm Micro-Missiles at up to five targets. Karahan pays 80% of the shop price for guns and unused nukes. The same rate applies to trade-ins.
-- **Stock up on nukes.** Carry up to five. Fire two within one second for a Hyper Blast. Unused nukes carry over between flights.
+- **Stock up on nukes.** A new campaign starts with one nuke. Buy more in the shop and carry up to five. Fire two within one second for a Hyper Blast. Unused nukes carry over between flights.
 - **Unlock Event Horizon.** Once per flight, pull enemies and incoming shots into a black hole. Bosses resist the pull but take damage when it collapses.
 - **Grab the çay.** Pepe restores up to 25 hull points or adds armor at full health. Şahin portraits give credits and a gold S gives you an extra life.
 
 ## Controls
 
 With a mouse or touchscreen, hold and drag to steer and fire. Tap the equipped weapon to cycle through your loadout. Use the on-screen buttons for special abilities.
+
+The in-game flight manual opens to **Flight controls**. Choose **Advanced systems** for weapon abilities, supplies and pickups.
 
 | Action | Input |
 | --- | --- |
@@ -70,4 +93,4 @@ Laser Surge fires both lasers for ten seconds, once per flight. In Campaign, own
 | `npm run build` | Type-check and build the game into `dist/` |
 | `npm run preview` | Serve the production build locally |
 | `node --test combat.test.mjs landscape.test.mjs` | Test combat, purchases, saves, campaign progression and scenery |
-| `CAMPAIGN_BALANCE=1 node --test combat.test.mjs` | Also simulate 120 flights per mission at three reaction speeds |
+| `CAMPAIGN_BALANCE=1 node --test combat.test.mjs` | Also simulate 60 flights per mission, 20 at each of three reaction speeds |
